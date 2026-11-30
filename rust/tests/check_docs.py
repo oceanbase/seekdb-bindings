@@ -11,19 +11,21 @@ metadata = json.loads(subprocess.check_output([
     'cargo', 'metadata', '--manifest-path', manifest, '--no-deps', '--format-version', '1'
 ], text=True))
 target = Path(metadata['target_directory']) / 'docs-check'
+package_id = next(p['id'] for p in metadata['packages'] if Path(p['manifest_path']) == Path(manifest))
 
 
 def run(arguments, env):
-    result = subprocess.run(['cargo', *arguments, '--manifest-path', manifest, '--locked', '--offline'],
+    result = subprocess.run(['cargo', *arguments, '--manifest-path', manifest, '--locked', '--offline',
+                             '--message-format=json'],
                             env=env, text=True, capture_output=True)
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
-
-
-def generated():
-    paths = list(target.glob('debug/build/seekdb-*/out/native_bundle.rs'))
-    assert paths, 'build script did not generate native metadata'
-    return max(paths, key=lambda path: path.stat().st_mtime_ns)
+    for line in result.stdout.splitlines():
+        if line.startswith('{'):
+            message = json.loads(line)
+            if message.get('reason') == 'build-script-executed' and message['package_id'] == package_id:
+                return (Path(message['out_dir']) / 'native_bundle.rs').read_text()
+    raise AssertionError('Cargo did not report the seekdb build script output directory')
 
 
 with tempfile.TemporaryDirectory(prefix='seekdb-docs-') as directory:
@@ -35,9 +37,9 @@ with tempfile.TemporaryDirectory(prefix='seekdb-docs-') as directory:
                     SEEKDB_DOWNLOAD_BASE_URL='http://invalid.example/docs-must-not-download',
                     HTTP_PROXY='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9',
                     ALL_PROXY='http://127.0.0.1:9', NO_PROXY='', RUSTDOCFLAGS='-D warnings')
-    run(['doc', '--no-deps', '--lib'], docs_env)
+    generated = run(['doc', '--no-deps', '--lib'], docs_env)
     assert (target / 'doc' / 'seekdb' / 'index.html').is_file()
-    assert 'pub const ARCHIVE: &[u8] = &[];' in generated().read_text()
+    assert 'pub const ARCHIVE: &[u8] = &[];' in generated
     assert not cache.exists(), 'docs build touched the runtime cache'
     # Accidental executable builds with DOCS_RS must report a clear error
     # before attempting extraction or loading a placeholder native payload.
@@ -48,6 +50,6 @@ with tempfile.TemporaryDirectory(prefix='seekdb-docs-') as directory:
     assert result.returncode != 0, result.stdout
     assert 'rebuild without DOCS_RS' in result.stderr, result.stderr
     assert not cache.exists()
-    run(['check', '--lib'], normal_env)
-    assert 'include_bytes!' in generated().read_text(), 'DOCS_RS change did not restore native embedding'
+    generated = run(['check', '--lib'], normal_env)
+    assert 'include_bytes!' in generated, 'DOCS_RS change did not restore native embedding'
 print('Offline docs, documentation-only runtime guard, and normal-build embedding passed.')

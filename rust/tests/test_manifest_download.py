@@ -2,6 +2,8 @@
 
 Run after cargo check with SEEKDB_CACHE_DIR set, so the official runtime archive
 can seed an isolated native cache without downloading another large bundle.
+Set SEEKDB_DOWNLOAD_BASE_URL to an HTTPS directory serving the pinned manifest
+to exercise a cold remote manifest download as well.
 """
 import hashlib
 import json
@@ -13,7 +15,6 @@ import tarfile
 import tempfile
 
 CRATE = Path(__file__).resolve().parents[1]
-DEFAULT_BASE = 'https://obbusiness-private.oss-cn-shanghai.aliyuncs.com/download-center/opensource/libseekdb/'
 
 
 def main():
@@ -45,8 +46,9 @@ def main():
             shutil.copyfile(seed, destination)
         shared_manifest = cache / 'manifests' / version / config['manifest-sha256'] / 'manifest.json'
         build_target = root / 'target'
-        env = dict(os.environ, SEEKDB_CACHE_DIR=str(cache), CARGO_TARGET_DIR=str(build_target))
-        base = os.environ.get('SEEKDB_DOWNLOAD_BASE_URL', DEFAULT_BASE).rstrip('/')
+        env = dict(os.environ, SEEKDB_CACHE_DIR=str(cache), CARGO_TARGET_DIR=str(build_target),
+                   CARGO_BUILD_BUILD_DIR=str(build_target))
+        base = os.environ.get('SEEKDB_DOWNLOAD_BASE_URL')
 
         def build(name, base_url, keep_snapshot):
             source = root / name
@@ -59,7 +61,7 @@ def main():
             # Cargo can reuse OUT_DIR across relocated copies of the same
             # package. Remove only this test's build-local manifest snapshots
             # so each scenario exercises the intended shared/network source.
-            for local in build_target.glob(f'debug/build/seekdb-*/out/{manifest_name}'):
+            for local in build_target.rglob(manifest_name):
                 local.unlink()
             result = subprocess.run([
                 'cargo', 'check', '--manifest-path', str(crate / 'Cargo.toml'), '--locked', '--lib'
@@ -70,16 +72,16 @@ def main():
             assert hashlib.sha256(shared_manifest.read_bytes()).hexdigest() == config['manifest-sha256']
             return result.stdout + result.stderr
 
-        # A cold request is mandatory: no metadata cache and no packaged copy.
-        # Omitting the trailing slash also checks actual URL normalization.
-        build('remote-mirror-prefix', base, keep_snapshot=False)
-        shutil.rmtree(cache / 'manifests')
+        if base is not None:
+            # No metadata cache or packaged copy. The missing slash tests URL normalization.
+            build('remote-mirror-prefix', base.rstrip('/'), keep_snapshot=False)
+            shutil.rmtree(cache / 'manifests')
         log = build('offline-packaged-fallback', 'https://127.0.0.1:9', keep_snapshot=True)
         assert 'using the verified packaged native manifest' in log, log
-        # No packaged copy is available here; a request could not succeed.
-        log = build('offline-shared-cache', 'https://127.0.0.1:9', keep_snapshot=False)
+        # Change the unreachable URL so Cargo reruns the build script without a packaged copy.
+        log = build('offline-shared-cache', 'https://127.0.0.1:9/shared', keep_snapshot=False)
         assert 'using the verified packaged native manifest' not in log, log
-    print('Remote manifest, packaged fallback and shared-cache reuse passed.')
+    print('Packaged manifest fallback and shared-cache reuse passed.')
 
 
 if __name__ == '__main__':

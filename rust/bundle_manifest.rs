@@ -13,6 +13,7 @@ const DEFAULT_BASE_URL: &str =
 pub struct Config {
     pub native_version: String,
     pub manifest_sha256: String,
+    pub download_base_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +99,7 @@ impl Config {
             .filter(|a| a.os == os && a.architecture == architecture);
         let runtime = matches
             .next()
-            .ok_or("native manifest has no matching asset")?
+            .ok_or_else(|| format!("native manifest has no matching asset for {target}"))?
             .runtime;
         if matches.next().is_some()
             || !runtime

@@ -15,11 +15,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const NAME: &str = "native.tar.gz";
 
 fn archive() -> Vec<u8> {
-    let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-    for (path, bytes, mode) in [
+    archive_with_files(&[
         ("package/lib/libseekdb.so", "native", 0o644),
         ("package/lib/seekdb", "server", 0o755),
-    ] {
+    ])
+}
+
+fn archive_with_files(files: &[(&str, &str, u32)]) -> Vec<u8> {
+    let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    for &(path, bytes, mode) in files {
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes.len() as u64);
         header.set_mode(mode);
@@ -156,46 +160,35 @@ fn unavailable_user_cache_falls_back_to_cargo_output() {
 #[test]
 fn windows_bundle_layout_is_normalized_without_discarding_files() {
     let temporary = tempfile::tempdir().unwrap();
-    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-    for (path, contents) in [
-        ("package/lib/seekdb.dll", "driver"),
-        ("package/lib/dependency.dll", "dependency"),
-        ("package/bin/seekdb.exe", "server"),
-        ("package/licenses/LICENSE", "license"),
-    ] {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(contents.len() as u64);
-        header.set_mode(0o666);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, path, contents.as_bytes())
-            .unwrap();
+    for (prefix, server) in [("package/", "bin/seekdb.exe"), ("", "lib/seekdb.exe")] {
+        let bytes = archive_with_files(&[
+            (&format!("{prefix}lib/seekdb.dll"), "driver", 0o666),
+            (&format!("{prefix}lib/dependency.dll"), "dependency", 0o666),
+            (&format!("{prefix}{server}"), "server", 0o666),
+            (&format!("{prefix}licenses/LICENSE"), "license", 0o666),
+        ]);
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let native = NativeCache {
+            root: temporary.path().join("cache"),
+            target: "x86_64-pc-windows-msvc",
+            version: "test",
+            hash: &hash,
+            library: "seekdb.dll",
+        };
+        let library = native.ensure(&bytes).unwrap();
+        assert_eq!(library, native.entry().join("lib/seekdb.dll"));
+        assert_eq!(
+            fs::read(library.with_file_name("seekdb.exe")).unwrap(),
+            b"server"
+        );
+        assert_eq!(fs::read(native.entry().join(server)).unwrap(), b"server");
+        assert_eq!(
+            fs::read(native.entry().join("licenses/LICENSE")).unwrap(),
+            b"license"
+        );
+        assert_eq!(
+            fs::read(native.entry().join("lib/dependency.dll")).unwrap(),
+            b"dependency"
+        );
     }
-    let bytes = builder.into_inner().unwrap().finish().unwrap();
-    let hash = format!("{:x}", Sha256::digest(&bytes));
-    let native = NativeCache {
-        root: temporary.path().join("cache"),
-        target: "x86_64-pc-windows-msvc",
-        version: "test",
-        hash: &hash,
-        library: "seekdb.dll",
-    };
-    let library = native.ensure(&bytes).unwrap();
-    assert_eq!(library, native.entry().join("lib/seekdb.dll"));
-    assert_eq!(
-        fs::read(library.with_file_name("seekdb.exe")).unwrap(),
-        b"server"
-    );
-    assert_eq!(
-        fs::read(native.entry().join("bin/seekdb.exe")).unwrap(),
-        b"server"
-    );
-    assert_eq!(
-        fs::read(native.entry().join("licenses/LICENSE")).unwrap(),
-        b"license"
-    );
-    assert_eq!(
-        fs::read(native.entry().join("lib/dependency.dll")).unwrap(),
-        b"dependency"
-    );
 }
