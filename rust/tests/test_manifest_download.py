@@ -46,7 +46,8 @@ def main():
             shutil.copyfile(seed, destination)
         shared_manifest = cache / 'manifests' / version / config['manifest-sha256'] / 'manifest.json'
         build_target = root / 'target'
-        env = dict(os.environ, SEEKDB_CACHE_DIR=str(cache), CARGO_TARGET_DIR=str(build_target))
+        env = dict(os.environ, SEEKDB_CACHE_DIR=str(cache), CARGO_TARGET_DIR=str(build_target),
+                   CARGO_BUILD_BUILD_DIR=str(build_target))
         base = os.environ.get('SEEKDB_DOWNLOAD_BASE_URL')
 
         def build(name, base_url, keep_snapshot):
@@ -60,7 +61,7 @@ def main():
             # Cargo can reuse OUT_DIR across relocated copies of the same
             # package. Remove only this test's build-local manifest snapshots
             # so each scenario exercises the intended shared/network source.
-            for local in build_target.glob(f'debug/build/seekdb-*/out/{manifest_name}'):
+            for local in build_target.rglob(manifest_name):
                 local.unlink()
             result = subprocess.run([
                 'cargo', 'check', '--manifest-path', str(crate / 'Cargo.toml'), '--locked', '--lib'
@@ -77,8 +78,8 @@ def main():
             shutil.rmtree(cache / 'manifests')
         log = build('offline-packaged-fallback', 'https://127.0.0.1:9', keep_snapshot=True)
         assert 'using the verified packaged native manifest' in log, log
-        # No packaged copy is available here; a request could not succeed.
-        log = build('offline-shared-cache', 'https://127.0.0.1:9', keep_snapshot=False)
+        # Change the unreachable URL so Cargo reruns the build script without a packaged copy.
+        log = build('offline-shared-cache', 'https://127.0.0.1:9/shared', keep_snapshot=False)
         assert 'using the verified packaged native manifest' not in log, log
     print('Packaged manifest fallback and shared-cache reuse passed.')
 
