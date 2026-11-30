@@ -10,7 +10,7 @@ and provide them with their product as required by the applicable licenses;
 embedding bytes or using a private extraction cache does not remove those
 obligations. The source `.crate` contains no native binaries.
 
-## Notice files in the pinned 1.4.1 archives
+## Notice files in the pinned archives
 
 Each archive contains the engine and bindings license bundles. Their inventories
 are `licenses/THIRD_PARTY_COMPONENTS.md` and
@@ -19,12 +19,11 @@ are `licenses/THIRD_PARTY_COMPONENTS.md` and
 Follow the applicable redistribution instructions in the archive, including the
 bindings instructions for the linked MariaDB Connector/C.
 
-The engine `licenses/NOTICE` is byte-identical in the four pinned SDK archives.
-Its SHA-256 is `69b514d8f2db8c81495f6faad52918c55efedf9c94703c945a92859402fe1e70`.
-The crate includes an exact copy in [NOTICE](NOTICE). The crate also carries the
-[historical zstd PATENTS text](PATENTS) shipped with 1.4.0. Use the license and
-notice files in the current native archive when distributing its contents.
+The source-package check verifies that the crate's [NOTICE](NOTICE) matches
+the pinned engine's `licenses/NOTICE`. The crate also carries the
+[historical zstd PATENTS text](PATENTS). Use the license and notice files in
+the native archive when distributing its contents.
 
-The pinned manifest records the release, engine and bindings source commits,
-and the verified file sizes and digests. Each SDK includes its platform build
-provenance in `BUILD-INFO.json`. See the [native manifest](bundles/manifest-1.4.1.json).
+The manifest in `bundles/` selected by `[package.metadata.seekdb]` records
+the SDK release, source commits, archive sizes and digests. Each SDK also
+includes `BUILD-INFO.json` with its platform build provenance. [Cargo.toml](Cargo.toml)

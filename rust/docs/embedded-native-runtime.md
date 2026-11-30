@@ -1,8 +1,8 @@
 # Embedded native runtime decision
 
-The 1.4.1 manifest pins SDK archives for GNU/Linux x86_64/ARM64, macOS ARM64,
-and Windows x86_64 MSVC (preview). The macOS Intel archive is pending. See the
-[1.4.0 validation record](native-bundle-validation.md) for historical results.
+The pinned native manifest defines archive availability for each release. For
+target mappings and requirements, see the
+[Rust README](../README.md#native-platforms-and-requirements).
 
 ## Decision
 

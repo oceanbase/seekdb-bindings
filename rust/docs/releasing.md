@@ -1,17 +1,28 @@
 # Publishing the seekdb Rust crate
 
-The crates.io package and Rust import are both `seekdb`. Crate **1.4.1** pins
-the **1.4.1** SDK archives containing engine **1.4.1.0**. The pins live in
-`[package.metadata.seekdb]`. Crates.io versions are immutable after publication,
-so any later source or embedded-bundle change needs a new crate version.
-
-Upgrades from 1.4.0 or earlier require a logical export and import because the
-local storage format changed. See the [seekdb 1.4.1 release notes](https://github.com/oceanbase/seekdb/releases/tag/v1.4.1#upgrade-notes).
+The crates.io package and Rust import are both `seekdb`. The crate version and
+native SDK pins are recorded in [Cargo.toml](../Cargo.toml).
 
 `publish = ["crates-io"]` enables the intended registry. Merging changes does not
 publish anything. The manual `publish-rust.yml` workflow uses Trusted Publishing
 to upload a new version after its tests and package checks pass. The validation
 workflow and the checks below never upload, and need no registry credential.
+
+## Prepare a release
+
+1. Set the crate version in `rust/Cargo.toml` and refresh `rust/Cargo.lock` and
+   `rust/tests/consumer/Cargo.lock`.
+2. Verify the SDK archives' provenance, hashes, target architectures, ABIs and
+   minimum system versions. Record the engine version and verified artifacts in
+   `rust/bundles/manifest-<native-version>.json`. Set `native-version`,
+   `manifest-sha256` and `download-base-url` in `[package.metadata.seekdb]`.
+   Review the build and extraction code if the target mappings, ABI or archive
+   layout changes.
+3. If the engine NOTICE changes, copy the new `licenses/NOTICE` to `rust/NOTICE`
+   and update the expected digest in `rust/tests/check_package.py`.
+4. Record platform availability, validation and any data migration requirements
+   in the release PR. Link the relevant entry from the
+   [seekdb release notes](https://github.com/oceanbase/seekdb/releases).
 
 ## Registry name and ownership
 
@@ -41,8 +52,8 @@ identity with `id-token: write`, and the pinned official
 [crates-io-auth-action](https://github.com/rust-lang/crates-io-auth-action)
 exchanges it for a temporary publish token after preflight succeeds.
 
-After a version-bump PR has passed the five-platform validation workflow and
-merged, trigger publication from `main`:
+After the release PR passes the Rust validation workflow and merges, trigger
+publication from `main`.
 
 ```sh
 gh workflow run publish-rust.yml --repo oceanbase/seekdb-bindings --ref main
@@ -63,11 +74,10 @@ remains independent of the pinned native bundle revision.
 
 ## Release scope
 
-The 1.4.1 manifest pins GNU/Linux x86_64 and ARM64 (glibc 2.28+), macOS Apple
-Silicon (15.0+), and Windows x86_64 MSVC (**preview**). macOS Intel still needs
-its 1.4.1 archive and manifest entry. Run the full native matrix on the
-publication commit. Windows Server 2022 is the CI baseline. The documented
-ANSI/local-path and mapped-file restrictions apply on Windows.
+Check that every target in the Rust validation matrix has a matching archive
+in the pinned manifest. Run the full native matrix on the publication commit.
+The platform requirements and Windows preview restrictions are described in the
+[Rust README](../README.md#native-platforms-and-requirements).
 
 A readiness timeout can leave a spawned server running. Normal last-client
 shutdown is asynchronous. Wait for the server to exit before removing its
@@ -92,8 +102,8 @@ python rust/tests/check_package.py
 python rust/tests/check_docs.py
 ```
 
-CI runs these on all five native targets, with an explicit noexec mount and
-manifest-download/fallback checks on both Linux targets. The package check runs
+CI runs these across the native matrix. The Linux jobs exercise a `noexec`
+mount and manifest download and fallback. The package check runs
 `cargo publish --dry-run --locked --registry crates-io` with verification enabled,
 then runs `cargo package --no-verify` to generate the source archive it inspects.
 It checks that archive's metadata, manifest pin, build sources, examples and notices,
@@ -120,9 +130,9 @@ cargo publish --manifest-path rust/Cargo.toml --locked --registry crates-io
 
 This is a separate, explicit release action. Keep credentials out of the
 repository. After upload, confirm the registered repository/version/owners and
-docs.rs build. Build a fresh consumer using `seekdb = "=1.4.1"` from crates.io
-without path or Git patches, run the first SQL query, and repeat deployment
-verification on the release platforms. Only then announce the published version.
+docs.rs build. Build a fresh consumer pinned to the exact published `seekdb`
+version from crates.io. Run the first SQL query and repeat deployment
+verification on the release platforms before announcing the version.
 
 Downstream libraries that publish to crates.io must use a registry dependency
 version and wait until `seekdb` is published. End users use `cargo install` for an

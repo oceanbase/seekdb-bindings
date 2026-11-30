@@ -1,4 +1,4 @@
-# seekdb Rust binding 1.4.1
+# seekdb Rust binding
 
 This crate starts or reuses a local seekdb instance, returns its MySQL-protocol
 endpoint, and closes the lifecycle handle. Applications choose their own SQL
@@ -28,16 +28,14 @@ cargo run --manifest-path rust/Cargo.toml --example first_query -- .\seekdb-rust
 The application's own Rust/MSVC runtime dependencies still apply on Windows;
 embedding the native bundle does not change its compiler's CRT linkage.
 
-The crates.io package name is **`seekdb`**. To depend on version `1.4.1` after
-publication, use the following Cargo dependencies.
+Add the published `seekdb` crate and the SQL client used by `first_query`.
 
-```toml
-[dependencies]
-seekdb = "1.4.1"
-mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
+```sh
+cargo add seekdb
+cargo add mysql --no-default-features --features minimal-rust
 ```
 
-To try this version before publication, use
+To try an unpublished build, use
 `seekdb = { path = "../seekdb-bindings/rust" }` with a local checkout or pin a
 Git dependency to a reviewed commit. See the [release guide](docs/releasing.md)
 for publication steps.
@@ -45,18 +43,15 @@ Copy the example's connection setup into your application. On POSIX,
 use `endpoint.unix_socket`; do not assume a TCP listener on port 3306. The
 endpoint is valid only while its lifecycle handle remains open.
 
-The seekdb engine in 1.4.1 changes the local storage format. To upgrade data
-created by 1.4.0 or earlier, export the schema and data, initialize a fresh
-1.4.1 instance, and import the export. See the [seekdb 1.4.1 release notes](https://github.com/oceanbase/seekdb/releases/tag/v1.4.1#upgrade-notes).
+Before opening an existing database with an upgraded crate, check the native
+manifest's `engine_version` and follow that engine release's storage migration
+instructions. [seekdb release notes](https://github.com/oceanbase/seekdb/releases)
 
 ## Embedded native runtime
 
-On the first build, `build.rs` verifies the [packaged manifest](bundles/manifest-1.4.1.json)
-and selects the SDK 1.4.1 archive for Cargo `TARGET`. It downloads the archive
-from the [seekdb-bindings release](https://github.com/oceanbase/seekdb-bindings/releases/tag/v1.4.1),
-verifies its size and SHA-256, and prepares the native cache. The release
-version, manifest SHA-256 and download directory are pinned in `Cargo.toml`
-under `[package.metadata.seekdb]`. The SDK contains engine **1.4.1.0**.
+On the first build, `build.rs` verifies the packaged manifest and selects the
+SDK archive for Cargo `TARGET`. It downloads the archive from the configured
+release directory, verifies its size and SHA-256, and prepares the native cache.
 The binding embeds the compressed archive with `include_bytes!`. Downloads
 honor standard proxy variables and the platform TLS trust store (including
 configured enterprise roots), and use Rust HTTP libraries; no external `curl`
@@ -106,14 +101,10 @@ CARGO_TARGET_DIR=/tmp/seekdb-target cargo test --manifest-path rust/Cargo.toml -
 
 ## Build-time download configuration and upgrades
 
-The independent native release is selected by source-controlled Cargo metadata:
-
-```toml
-[package.metadata.seekdb]
-native-version = "1.4.1"
-manifest-sha256 = "8a0efa7712c822bfad8abac40102aed578f8036ddaf3353e6c57b7247ba269fa"
-download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1/"
-```
+The `[package.metadata.seekdb]` table in [Cargo.toml](Cargo.toml) pins
+`native-version`, `manifest-sha256` and `download-base-url`. The `native-version`
+selects `bundles/manifest-<native-version>.json`, which records the bundled
+engine version and the archive for each available target.
 
 To use an HTTPS mirror at build time, set `SEEKDB_DOWNLOAD_BASE_URL`.
 
@@ -163,48 +154,37 @@ to exercise a cold manifest request without a packaged copy.
 An offline build needs a verified bundle in `OUT_DIR` or the shared native cache;
 the packaged manifest fallback supplies metadata, not the compressed runtime.
 
-To upgrade a compatible native release:
-
-1. Verify the release's provenance, artifact hashes, architectures, ABI and
-   minimum system versions. Record the verified artifacts in the manifest.
-2. Update `native-version`, `manifest-sha256` and `download-base-url` in the
-   metadata above. Add the JSON as `bundles/manifest-<native-version>.json`.
-3. Run platform tests, examples, deployments and `python rust/tests/check_package.py`,
-   then update requirements and validation evidence. The package check derives
-   the expected snapshot path from the same Cargo metadata.
-
-Compatible releases need no Rust version literals changed in the downloader,
-parser or file-watch logic. New target mappings, native ABI or layout changes
-still require implementation review. The Rust crate version is maintained
-separately. Once published, crates.io versions cannot be overwritten; shipping
-updated sources/bundles there requires a new Rust crate release.
+Follow the [release guide](docs/releasing.md#prepare-a-release) when updating
+the pinned native release.
 
 ## Native platforms and requirements
 
-| Cargo target | Native requirement | Runtime connection |
+A target needs a matching archive in the pinned manifest. Its entry gives the
+minimum glibc or macOS version where applicable. The binding recognizes these
+target mappings.
+
+| Cargo target | Platform | Runtime connection |
 | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | glibc 2.28+, x86_64 | Unix socket |
-| `aarch64-unknown-linux-gnu` | glibc 2.28+, ARM64 | Unix socket |
-| `x86_64-apple-darwin` | macOS 15.0+, Intel; 1.4.1 archive pending | Unix socket |
-| `aarch64-apple-darwin` | macOS 15.0+, Apple Silicon | Unix socket |
-| `x86_64-pc-windows-msvc` | x86_64 Windows, MSVC ABI; Windows Server 2022 CI baseline (preview) | TCP, returned host/port |
+| `x86_64-unknown-linux-gnu` | GNU/Linux x86_64 | Unix socket |
+| `aarch64-unknown-linux-gnu` | GNU/Linux ARM64 | Unix socket |
+| `x86_64-apple-darwin` | macOS Intel | Unix socket |
+| `aarch64-apple-darwin` | macOS Apple Silicon | Unix socket |
+| `x86_64-pc-windows-msvc` | Windows x86_64 MSVC (preview) | TCP, returned host/port |
 
-The 1.4.1 manifest pins the four published SDK archives for these targets by
-size and SHA-256. Windows uses PE x86_64 binaries and bundled DLL dependencies.
-The Rust CI matrix validates releases on native runners. See the
-[1.4.0 validation record](docs/native-bundle-validation.md) for historical results.
+The Rust CI matrix validates releases on native runners. Earlier results are
+available in the [native bundle validation record](docs/native-bundle-validation.md).
 
-There are no assets for Linux musl, Windows ARM64/GNU, 32-bit systems, Android,
-or iOS in this release manifest. Those targets fail with an explicit diagnostic.
-Cross-compilation downloads and embeds the **target** archive without executing
-it on the build host. Embedding does not remove OS, architecture, ABI, CPU, or
-system-library requirements.
+Builds for unsupported targets or targets missing an archive fail with a
+diagnostic. Cross-compilation downloads and embeds the **target** archive
+without executing it on the build host. The resulting application still needs
+the target OS, architecture, ABI, CPU, and system libraries.
 
 On Linux/macOS, load `libseekdb.so`/`libseekdb.dylib` directly through its C ABI;
 the colocated service is `seekdb`. Windows loads the C driver `seekdb.dll` with
-an explicit DLL-directory search policy. The 1.4.1 archive ships `seekdb.exe`
-next to its dependencies in `lib/`. For older archives, extraction flattens
-the outer package directory and copies the executable from `bin/` into `lib/`.
+an explicit DLL-directory search policy. Extraction makes `seekdb.exe`
+available alongside its DLL dependencies in `lib/`. For wrapped archives,
+extraction removes the outer package directory. If the executable is in `bin/`,
+extraction copies it to `lib/`.
 The binding selects the bundled executable through the existing C API.
 
 The Windows C driver uses ANSI Windows APIs. Rust converts native paths to
