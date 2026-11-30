@@ -1,19 +1,19 @@
 # Embedded native runtime decision
 
-Status: implemented with pinned 1.4.0.0-r2 release assets for GNU/Linux
-x86_64/ARM64, macOS Intel/ARM64, and Windows x86_64 MSVC (preview). See
-[native validation](native-bundle-validation.md) for evidence and remaining limits.
+The 1.4.1 manifest pins SDK archives for GNU/Linux x86_64/ARM64, macOS ARM64,
+and Windows x86_64 MSVC (preview). The macOS Intel archive is pending. See the
+[1.4.0 validation record](native-bundle-validation.md) for historical results.
 
 ## Decision
 
 Embed the compressed native seekdb bundle in compiled artifacts that use the
 binding. During a build, `build.rs` downloads the bundle for the target and
 verifies its pinned SHA-256. `[package.metadata.seekdb]` pins the native
-version and the SHA-256 of its release manifest. The build obtains that exact
-manifest from verified local copies or the configured HTTPS download directory;
-on a transport failure it can use the matching packaged JSON snapshot. Invalid
-remote metadata is an error. `SEEKDB_DOWNLOAD_BASE_URL` overrides the build-time
-directory for both metadata and archives while retaining all pins. The binding includes the compressed native archive with
+version, manifest digest and default archive directory. The build verifies the
+packaged manifest and uses it to select the archive. `SEEKDB_DOWNLOAD_BASE_URL`
+selects a mirror for metadata and archives. Mirror builds can use the packaged
+manifest on transport failure, and reject remote metadata that fails verification.
+The binding includes the compressed native archive with
 `include_bytes!`. Before loading libseekdb or opening an instance that may start
 a server, ensure a complete extraction exists. Load libseekdb by its absolute
 path. Runtime extraction needs no download.
@@ -29,8 +29,8 @@ links the binding's runtime code.
 Use the same `<root>/<target>/<native-version>/<full-sha256>` entry for both
 phases. Keep the verified source archive as `bundle.tar.gz` alongside the
 extracted native bundle and `.complete` manifest. Builds and runtime share the
-same implementation, validation, and atomic directory publication. Build-time
-manifest metadata uses `<root>/manifests/<native-version>/<manifest-sha256>/manifest.json`
+same implementation, validation, and atomic directory publication. Mirrors cache
+build-time metadata at `<root>/manifests/<native-version>/<manifest-sha256>/manifest.json`
 and an independent `OUT_DIR` copy, publishing complete files by atomic rename.
 Runtime uses its embedded metadata/archive and never accesses a manifest URL.
 Each process
@@ -134,9 +134,9 @@ Keep all prior files and generations. A stale publisher can replace the inventor
 with another complete generation without removing paths already used by readers.
 The loaded driver is retained; its existing `seekdb_set_binary_path` C API selects
 the server in the latest generation before another open. Windows DLL loading uses
-`LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, and a
-server copy is colocated with the bundled DLLs. No global loader path changes or
-SDK adapter DLL are required. The long archive wrapper directory is removed on
+`LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, and the
+server is colocated with the bundled DLLs. No global loader path changes or
+SDK adapter DLL are required. The wrapper on older Windows archives is removed on
 Windows to keep paths within the pinned ANSI C driver's limits.
 
 This generation scheme changes only Windows repair; Unix continues to use the

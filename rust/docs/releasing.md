@@ -1,11 +1,12 @@
 # Publishing the seekdb Rust crate
 
-The crates.io package and Rust import are both `seekdb`. This release prepares
-crate **1.4.0** with native bundle **1.4.0.0-r2**. The native revision and manifest
-digest live in `[package.metadata.seekdb]`; changing them does not require a crate
-version change before its first publication. After publication, crates.io versions
-are immutable, so any later source or embedded-bundle change needs a new crate
-version.
+The crates.io package and Rust import are both `seekdb`. Crate **1.4.1** pins
+the **1.4.1** SDK archives containing engine **1.4.1.0**. The pins live in
+`[package.metadata.seekdb]`. Crates.io versions are immutable after publication,
+so any later source or embedded-bundle change needs a new crate version.
+
+Upgrades from 1.4.0 or earlier require a logical export and import because the
+local storage format changed. See the [seekdb 1.4.1 release notes](https://github.com/oceanbase/seekdb/releases/tag/v1.4.1#upgrade-notes).
 
 `publish = ["crates-io"]` enables the intended registry. Merging changes does not
 publish anything. The manual `publish-rust.yml` workflow uses Trusted Publishing
@@ -62,32 +63,19 @@ remains independent of the pinned native bundle revision.
 
 ## Release scope
 
-The release includes GNU/Linux x86_64 and ARM64 (glibc 2.28+), macOS Intel and
-Apple Silicon (15.0+), and Windows x86_64 MSVC as **preview**. The five native
-jobs on the final implementation commit `a803099d9a36be82abb8737704806c1e4fe99ea4`
-[passed](https://github.com/hnwyllmm/seekdb-bindings/actions/runs/40683968145).
-Run the workflow again on the publication commit; historical CI is supporting
-evidence, not a substitute for that run. The glibc 2.28 floor is based on manifest
-and binary inspection rather than execution on a glibc 2.28 host. Windows Server
-2022 is the tested baseline; r2 does not declare a minimum Windows version.
-Windows also retains the documented ANSI/local-path and mapped-file restrictions.
+The 1.4.1 manifest pins GNU/Linux x86_64 and ARM64 (glibc 2.28+), macOS Apple
+Silicon (15.0+), and Windows x86_64 MSVC (**preview**). macOS Intel still needs
+its 1.4.1 archive and manifest entry. Run the full native matrix on the
+publication commit. Windows Server 2022 is the CI baseline. The documented
+ANSI/local-path and mapped-file restrictions apply on Windows.
 
-The published r2 driver does not synchronously terminate a spawned native server
-when readiness times out. The server may outlive the failed open, and normal
-last-client shutdown is asynchronous. The test runner only guarantees cleanup of
-its own consumer processes. This release retains that documented behavior;
-resolving the review thread did not fix it. A fix needs a coordinated native
-startup/ownership policy, concurrent-client and timeout regression tests on Unix
-and Windows, and a newly published verified bundle. Do not describe this release
-as guaranteeing server exit before cache cleanup after a failed open.
+A readiness timeout can leave a spawned server running. Normal last-client
+shutdown is asynchronous. Wait for the server to exit before removing its
+runtime cache.
 
-Read [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) before distribution.
-The crate includes its Apache-2.0 license and a verified copy of the engine's
-NOTICE, but the bundle's notice inventory does not cover every linked/shipped
-dependency. Completing that native redistribution inventory, supplying required
-notices and any applicable source/relink materials remains a publication
-prerequisite for the release maintainer/native package producer. This PR does not
-claim legal clearance for the prebuilt binaries.
+The native archives ship the engine and bindings license inventories. Preserve
+the license directory and follow the archived redistribution instructions when
+shipping binaries. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Check the final source package
 
@@ -114,8 +102,8 @@ It never uploads. For local edits only, pass `--allow-dirty` to the package chec
 omit that option for the release. Cargo controls `CARGO_TARGET_DIR` normally.
 
 The crate source archive does not contain a native runtime. A user's first build
-needs network access to the exact pinned manifest/archive or a prepared verified
-cache. A built application/cdylib embeds the archive and restores it offline.
+uses the packaged manifest and needs access to the pinned archive or a prepared
+verified cache. A built application/cdylib embeds the archive and restores it offline.
 docs.rs receives only the source package and has no network; its `DOCS_RS` mode
 verifies the packaged manifest and renders API docs without a runtime payload.
 Leave `DOCS_RS` unset in application, deployment and publish checks.
@@ -132,7 +120,7 @@ cargo publish --manifest-path rust/Cargo.toml --locked --registry crates-io
 
 This is a separate, explicit release action. Keep credentials out of the
 repository. After upload, confirm the registered repository/version/owners and
-docs.rs build. Build a fresh consumer using `seekdb = "=1.4.0"` from crates.io
+docs.rs build. Build a fresh consumer using `seekdb = "=1.4.1"` from crates.io
 without path or Git patches, run the first SQL query, and repeat deployment
 verification on the release platforms. Only then announce the published version.
 

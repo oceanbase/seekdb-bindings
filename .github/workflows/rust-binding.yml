@@ -73,4 +73,6 @@ jobs:
         run: python rust/tests/check_docs.py
       - name: Test cold manifest download and offline builds
         if: runner.os == 'Linux'
+        env:
+          SEEKDB_DOWNLOAD_BASE_URL: https://raw.githubusercontent.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/rust/bundles/
         run: python rust/tests/test_manifest_download.py

@@ -1,6 +1,6 @@
 [package]
 name = "seekdb"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "Local seekdb lifecycle bindings for Rust"
@@ -15,8 +15,9 @@ build = "build.rs"
 include = ["Cargo.toml", "Cargo.lock", "build.rs", "build_cache.rs", "bundle_manifest.rs", "manifest_cache.rs", "native_cache.rs", "bundles/*.json", "src/**", "examples/**", "tests/*.rs", "LICENSE", "NOTICE", "PATENTS", "THIRD_PARTY_NOTICES.md", "README.md", "docs/**"]
 
 [package.metadata.seekdb]
-native-version = "1.4.0.0-r2"
-manifest-sha256 = "e423d7820050fd5918b1c07748b068d4fc6f3746af61767980a9d8bc1d4f9b49"
+native-version = "1.4.1"
+manifest-sha256 = "8a0efa7712c822bfad8abac40102aed578f8036ddaf3353e6c57b7247ba269fa"
+download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1/"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-unknown-linux-gnu"

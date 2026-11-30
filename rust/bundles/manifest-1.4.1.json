@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "package": "libseekdb",
+  "package_version": "1.4.1",
+  "engine_version": "1.4.1.0",
+  "release": "https://github.com/oceanbase/seekdb-bindings/releases/tag/v1.4.1",
+  "sources": {
+    "seekdb": {
+      "repository": "https://github.com/oceanbase/seekdb",
+      "commit": "ab58f3d233bc77481ef409cef7c42abc59326902"
+    },
+    "seekdb_bindings": {
+      "repository": "https://github.com/oceanbase/seekdb-bindings",
+      "commit": "0d1cd473db05b37f51496116ca4b7187545f5eb6"
+    }
+  },
+  "artifacts": [
+    {
+      "platform": "linux-x86_64-glibc2.28",
+      "os": "linux",
+      "architecture": "x86_64",
+      "minimum_glibc": "2.28",
+      "runtime": {
+        "file": "libseekdb-1.4.1-linux-x86_64-glibc2.28-20261126T013358Z-sdbab58f3d233bc-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 53865676,
+        "sha256": "55fbd0f5e70f570f29483cadb36306f4462893bf1abc8db2dddb70a163ad3450"
+      }
+    },
+    {
+      "platform": "linux-aarch64-glibc2.28",
+      "os": "linux",
+      "architecture": "aarch64",
+      "minimum_glibc": "2.28",
+      "runtime": {
+        "file": "libseekdb-1.4.1-linux-aarch64-glibc2.28-20261126T013358Z-sdbab58f3d233bc-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 49074505,
+        "sha256": "5e564f7103f44e176db8759d3f22a0555c9d31bbc4bb81b891211b555aac79ae"
+      }
+    },
+    {
+      "platform": "macos-arm64-min15.0",
+      "os": "macos",
+      "architecture": "arm64",
+      "minimum_os_version": "15.0",
+      "runtime": {
+        "file": "libseekdb-1.4.1-macos-arm64-min15.0-20261126T013358Z-sdbab58f3d233bc-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48550931,
+        "sha256": "c56a78f9b8deb391d9ec6b50033378a671f5cb1f46c6ce14b191859ed0718eda"
+      }
+    },
+    {
+      "platform": "windows-x86_64-md",
+      "os": "windows",
+      "architecture": "x86_64",
+      "runtime": {
+        "file": "libseekdb-1.4.1-windows-x86_64-md-20261126T013358Z-sdbab58f3d233bc-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48471159,
+        "sha256": "f135d04bf52f98e06eca07cb469a7fd56fd6c842328756dc8b0cdcb297ab7728"
+      }
+    }
+  ]
+}

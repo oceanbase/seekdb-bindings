@@ -326,38 +326,39 @@ impl NativeCache<'_> {
                 ));
             }
         }
-        // Normalize the Windows wrapper directory to keep the native A API
-        // paths below MAX_PATH, retaining every file and the lib/bin layout.
-        // This is driven by the asset, including when cross-compiling on Unix.
         if self.library == "seekdb.dll" {
-            let package = fs::read_dir(staging.path())
-                .map_err(|e| cache_error(staging.path(), "read native layout", e))?
-                .filter_map(Result::ok)
-                .find(|e| e.path().join("lib/seekdb.dll").is_file())
-                .ok_or_else(|| {
-                    cache_error(
-                        staging.path(),
-                        "validate native layout",
-                        io::Error::new(io::ErrorKind::InvalidData, "missing Windows driver"),
-                    )
-                })?
-                .path();
-            for item in fs::read_dir(&package)
-                .map_err(|e| cache_error(&package, "read Windows package", e))?
-            {
-                let item =
-                    item.map_err(|e| cache_error(&package, "read Windows package entry", e))?;
-                fs::rename(item.path(), staging.path().join(item.file_name()))
-                    .map_err(|e| cache_error(&package, "normalize Windows layout", e))?;
+            let root = staging.path();
+            // Older bundles have a wrapper directory. Flatten it to keep ANSI API paths short.
+            if !root.join("lib/seekdb.dll").is_file() {
+                let package = fs::read_dir(root)
+                    .map_err(|e| cache_error(root, "read native layout", e))?
+                    .filter_map(Result::ok)
+                    .find(|e| e.path().join("lib/seekdb.dll").is_file())
+                    .ok_or_else(|| {
+                        cache_error(
+                            root,
+                            "validate native layout",
+                            io::Error::new(io::ErrorKind::InvalidData, "missing Windows driver"),
+                        )
+                    })?
+                    .path();
+                for item in fs::read_dir(&package)
+                    .map_err(|e| cache_error(&package, "read Windows package", e))?
+                {
+                    let item =
+                        item.map_err(|e| cache_error(&package, "read Windows package entry", e))?;
+                    fs::rename(item.path(), root.join(item.file_name()))
+                        .map_err(|e| cache_error(&package, "normalize Windows layout", e))?;
+                }
+                fs::remove_dir(&package)
+                    .map_err(|e| cache_error(&package, "remove empty Windows wrapper", e))?;
             }
-            fs::remove_dir(&package)
-                .map_err(|e| cache_error(&package, "remove empty Windows wrapper", e))?;
-            // Colocate the server with its DLL dependencies; do not mutate PATH.
-            fs::copy(
-                staging.path().join("bin/seekdb.exe"),
-                staging.path().join("lib/seekdb.exe"),
-            )
-            .map_err(|e| cache_error(staging.path(), "colocate Windows server", e))?;
+            // Keep the server beside its DLL dependencies. Older bundles put it in bin/.
+            let server = root.join("lib/seekdb.exe");
+            if !server.is_file() {
+                fs::copy(root.join("bin/seekdb.exe"), server)
+                    .map_err(|e| cache_error(root, "colocate Windows server", e))?;
+            }
         }
         let native = native_directory(staging.path(), self.library)
             .map_err(|error| cache_error(staging.path(), "validate native layout", error))?;

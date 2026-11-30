@@ -1,4 +1,4 @@
-# seekdb Rust binding 1.4.0
+# seekdb Rust binding 1.4.1
 
 This crate starts or reuses a local seekdb instance, returns its MySQL-protocol
 endpoint, and closes the lifecycle handle. Applications choose their own SQL
@@ -28,40 +28,35 @@ cargo run --manifest-path rust/Cargo.toml --example first_query -- .\seekdb-rust
 The application's own Rust/MSVC runtime dependencies still apply on Windows;
 embedding the native bundle does not change its compiler's CRT linkage.
 
-The crates.io package name is **`seekdb`**. Once version `1.4.0` is published,
-applications and libraries can use:
+The crates.io package name is **`seekdb`**. To depend on version `1.4.1` after
+publication, use the following Cargo dependencies.
 
 ```toml
 [dependencies]
-seekdb = "1.4.0"
+seekdb = "1.4.1"
 mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
 ```
 
-This repository enables publishing to crates.io, but merging a PR does not
-upload a release. Before the first publication, use
-`seekdb = { path = "../seekdb-bindings/rust" }` with a local checkout, or a Git
-dependency pinned to a reviewed commit. See the [release guide](docs/releasing.md)
-for the publication steps and remaining registry/distribution checks.
+To try this version before publication, use
+`seekdb = { path = "../seekdb-bindings/rust" }` with a local checkout or pin a
+Git dependency to a reviewed commit. See the [release guide](docs/releasing.md)
+for publication steps.
 Copy the example's connection setup into your application. On POSIX,
 use `endpoint.unix_socket`; do not assume a TCP listener on port 3306. The
 endpoint is valid only while its lifecycle handle remains open.
 
+The seekdb engine in 1.4.1 changes the local storage format. To upgrade data
+created by 1.4.0 or earlier, export the schema and data, initialize a fresh
+1.4.1 instance, and import the export. See the [seekdb 1.4.1 release notes](https://github.com/oceanbase/seekdb/releases/tag/v1.4.1#upgrade-notes).
+
 ## Embedded native runtime
 
-On the first build, `build.rs` downloads the pinned seekdb 1.4.0.0 revision 2
-native archive from OSS, verifies its size and SHA-256, and prepares the native cache.
-The release version and manifest SHA-256 are pinned in
-`Cargo.toml` under `[package.metadata.seekdb]`. `build.rs` obtains the matching
-`manifest-<native-version>.json` from the configured download directory on a
-metadata cache miss and verifies its exact bytes against that pin. It reuses
-verified copies in `OUT_DIR` or the shared manifest cache before making a request.
-The exact [release snapshot](bundles/manifest-1.4.0.0-r2.json) is also distributed
-with the crate as a fallback when the request fails. A remote response with an
-incorrect digest, schema or release identity fails the build; it is not silently
-replaced with the snapshot. `bundle_manifest.rs` maps Cargo `TARGET` (including
-ABI) to the verified manifest; it never selects `HOST` or fetches a latest
-manifest. The crate version remains **1.4.0**; the independent native bundle
-version is **1.4.0.0-r2**. Debug-symbol archives are not embedded.
+On the first build, `build.rs` verifies the [packaged manifest](bundles/manifest-1.4.1.json)
+and selects the SDK 1.4.1 archive for Cargo `TARGET`. It downloads the archive
+from the [seekdb-bindings release](https://github.com/oceanbase/seekdb-bindings/releases/tag/v1.4.1),
+verifies its size and SHA-256, and prepares the native cache. The release
+version, manifest SHA-256 and download directory are pinned in `Cargo.toml`
+under `[package.metadata.seekdb]`. The SDK contains engine **1.4.1.0**.
 The binding embeds the compressed archive with `include_bytes!`. Downloads
 honor standard proxy variables and the platform TLS trust store (including
 configured enterprise roots), and use Rust HTTP libraries; no external `curl`
@@ -115,13 +110,12 @@ The independent native release is selected by source-controlled Cargo metadata:
 
 ```toml
 [package.metadata.seekdb]
-native-version = "1.4.0.0-r2"
-manifest-sha256 = "e423d7820050fd5918b1c07748b068d4fc6f3746af61767980a9d8bc1d4f9b49"
+native-version = "1.4.1"
+manifest-sha256 = "8a0efa7712c822bfad8abac40102aed578f8036ddaf3353e6c57b7247ba269fa"
+download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1/"
 ```
 
-The default download directory is
-`https://obbusiness-private.oss-cn-shanghai.aliyuncs.com/download-center/opensource/libseekdb/`.
-To use an HTTPS mirror at build time:
+To use an HTTPS mirror at build time, set `SEEKDB_DOWNLOAD_BASE_URL`.
 
 ```sh
 SEEKDB_DOWNLOAD_BASE_URL=https://mirror.example/libseekdb/ cargo build --manifest-path rust/Cargo.toml
@@ -134,18 +128,19 @@ $env:SEEKDB_DOWNLOAD_BASE_URL = 'https://mirror.example/libseekdb/'
 cargo build --manifest-path rust/Cargo.toml
 ```
 
-The override applies to both `manifest-<native-version>.json` and the runtime
-archive filenames selected from it. The mirror must serve the exact pinned
-manifest and archives; the override does not change versions, expected hashes,
-or cache identities. A missing trailing slash is added. Only absolute HTTPS
+The override applies to `manifest-<native-version>.json` and the runtime
+archives it lists. Serve the exact pinned files at the mirror. On a transport
+failure the build can use the packaged manifest. A remote response with an
+incorrect digest, schema or release identity fails the build. A missing
+trailing slash is added. Only absolute HTTPS
 directory URLs without credentials, query parameters or fragments are accepted.
 Standard proxy settings and platform TLS trust still apply. Cargo reruns the
 build script when the override changes; verified cached contents can still be
 reused without contacting the new mirror. The override is read by `build.rs`;
 changing it when launching an already-built application has no effect.
 
-Manifest metadata is shared across targets in a separate cache under the same
-root selected by `SEEKDB_CACHE_DIR` (or the platform default):
+Mirror builds share verified manifest metadata across targets under the root
+selected by `SEEKDB_CACHE_DIR` or the platform default.
 
 ```text
 <cache-root>/manifests/<native-version>/<full-manifest-sha256>/manifest.json
@@ -158,24 +153,22 @@ shared metadata cache warns and uses `OUT_DIR`, as the bundle cache does.
 On Windows, metadata publication uses standard Rust rename handling for open
 readers. If a foreign handle or filesystem policy still denies replacement,
 the verified build-local copy remains usable and a later build can repair the
-shared copy after the handle closes. Runtime
-never reads this metadata cache or contacts OSS; its embedded archive and
-`<root>/<target>/<native-version>/<full-archive-sha256>` entry are unchanged.
+shared copy after the handle closes. At runtime the binding uses its embedded
+archive and `<root>/<target>/<native-version>/<full-archive-sha256>` entry.
 After preparing the cache with `SEEKDB_CACHE_DIR` explicitly set,
-`python rust/tests/test_manifest_download.py` exercises a cold real manifest
-request without a packaged copy, then Cargo builds using packaged fallback and
-shared metadata with an unreachable download prefix. Linux CI runs these checks.
+`python rust/tests/test_manifest_download.py` exercises the packaged fallback
+and offline reuse of shared metadata. Linux CI also supplies an HTTPS mirror
+to exercise a cold manifest request without a packaged copy.
 
 An offline build needs a verified bundle in `OUT_DIR` or the shared native cache;
 the packaged manifest fallback supplies metadata, not the compressed runtime.
 
 To upgrade a compatible native release:
 
-1. Fetch the exact release manifest, verify its provenance, artifact hashes,
-   architectures, ABI and minimum systems, and record its SHA-256.
-2. Update only `native-version` and `manifest-sha256` in the metadata above.
-   Add the exact JSON as `bundles/manifest-<native-version>.json` for offline
-   fallback and crate source distribution.
+1. Verify the release's provenance, artifact hashes, architectures, ABI and
+   minimum system versions. Record the verified artifacts in the manifest.
+2. Update `native-version`, `manifest-sha256` and `download-base-url` in the
+   metadata above. Add the JSON as `bundles/manifest-<native-version>.json`.
 3. Run platform tests, examples, deployments and `python rust/tests/check_package.py`,
    then update requirements and validation evidence. The package check derives
    the expected snapshot path from the same Cargo metadata.
@@ -192,19 +185,14 @@ updated sources/bundles there requires a new Rust crate release.
 | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | glibc 2.28+, x86_64 | Unix socket |
 | `aarch64-unknown-linux-gnu` | glibc 2.28+, ARM64 | Unix socket |
-| `x86_64-apple-darwin` | macOS 15.0+, Intel | Unix socket |
+| `x86_64-apple-darwin` | macOS 15.0+, Intel; 1.4.1 archive pending | Unix socket |
 | `aarch64-apple-darwin` | macOS 15.0+, Apple Silicon | Unix socket |
 | `x86_64-pc-windows-msvc` | x86_64 Windows, MSVC ABI; Windows Server 2022 CI baseline (preview) | TCP, returned host/port |
 
-All five official runtime archives have been downloaded and their sizes and
-SHA-256 values verified. ELF architecture/version requirements and Mach-O
-architecture/deployment versions agree with the manifest. Windows has PE x86_64
-binaries and bundled DLL dependencies. The manifest does **not** specify a
-Windows minimum OS version; the PE subsystem version alone does not establish
-one. Older Windows versions are not claimed supported. The CI matrix exercises
-these five targets on native runners; adding a job is not a passing result.
-See [validation evidence](docs/native-bundle-validation.md) for the distinction
-between local runtime tests, cross-compilation, and native CI results.
+The 1.4.1 manifest pins the four published SDK archives for these targets by
+size and SHA-256. Windows uses PE x86_64 binaries and bundled DLL dependencies.
+The Rust CI matrix validates releases on native runners. See the
+[1.4.0 validation record](docs/native-bundle-validation.md) for historical results.
 
 There are no assets for Linux musl, Windows ARM64/GNU, 32-bit systems, Android,
 or iOS in this release manifest. Those targets fail with an explicit diagnostic.
@@ -214,13 +202,12 @@ system-library requirements.
 
 On Linux/macOS, load `libseekdb.so`/`libseekdb.dylib` directly through its C ABI;
 the colocated service is `seekdb`. Windows loads the C driver `seekdb.dll` with
-an explicit DLL-directory search policy. Its archive has `bin/seekdb.exe` and
-`lib/*.dll`: extraction removes the long outer package-name directory, retains
-all files, and copies the executable into `lib/` so its dependencies are
-colocated. The binding configures that bundled executable through the existing
-C API. It does not change the application's `PATH` or add an adapter library.
+an explicit DLL-directory search policy. The 1.4.1 archive ships `seekdb.exe`
+next to its dependencies in `lib/`. For older archives, extraction flattens
+the outer package directory and copies the executable from `bin/` into `lib/`.
+The binding selects the bundled executable through the existing C API.
 
-The r2 Windows C driver uses ANSI Windows APIs. Rust converts native paths to
+The Windows C driver uses ANSI Windows APIs. Rust converts native paths to
 the active Windows ANSI code page and rejects lossy conversions, UNC paths,
 NULs, and paths of 240 UTF-16 units or more. Prefer short local paths; Unicode
 paths require a code page that represents them (or the system UTF-8 code page).
@@ -434,12 +421,11 @@ unpacked sources. It requires a clean checkout;
 `--allow-dirty` is available for local work in progress only. Nothing is uploaded.
 Downloaded bundles and Cargo output are not source-package inputs.
 
-docs.rs builds the five declared target APIs without downloading or embedding a
-native archive. Its standard `DOCS_RS` build flag selects documentation-only
-metadata from the verified packaged manifest. Such a build cannot open a database;
-normal application builds must leave `DOCS_RS` unset. Changing that flag reruns the
-build script and restores normal embedding. `python rust/tests/check_docs.py`
-checks offline documentation, the runtime diagnostic, and that transition.
+The `DOCS_RS` build flag selects documentation-only metadata from the verified
+packaged manifest. Leave the flag unset for application builds. Changing it
+reruns the build script and restores normal embedding.
+`python rust/tests/check_docs.py` checks offline documentation, the runtime
+diagnostic, and that transition.
 
 The [release guide](docs/releasing.md) records registry ownership checks, platform
 status and the accepted native timeout limitation. See

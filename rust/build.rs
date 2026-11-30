@@ -138,7 +138,8 @@ fn prepare_bundle(out_dir: &Path, target: &str) -> Result<(), String> {
         // not a runnable native payload. Still verify the packaged release pin.
         let manifest =
             fs::read(&bundled).map_err(|error| format!("read documentation manifest: {error}"))?;
-        let asset = config.asset(&manifest, target, &DownloadBase::new(None)?)?;
+        let base = DownloadBase::new(config.download_base_url.as_deref())?;
+        let asset = config.asset(&manifest, target, &base)?;
         return write_bundle_metadata(out_dir, target, &asset, "&[]");
     }
     let prefix = env::var("SEEKDB_DOWNLOAD_BASE_URL")
@@ -149,17 +150,22 @@ fn prepare_bundle(out_dir: &Path, target: &str) -> Result<(), String> {
                 Err("SEEKDB_DOWNLOAD_BASE_URL must be UTF-8".to_string())
             }
         })?;
-    let base = DownloadBase::new(prefix.as_deref())?;
+    let packaged_base = config.download_base_url.as_deref();
+    let base = DownloadBase::new(prefix.as_deref().or(packaged_base))?;
     let root = env::var_os("SEEKDB_CACHE_DIR")
         .map(PathBuf::from)
         .or_else(native_cache::default_root);
     if root.as_ref().is_some_and(|path| !path.is_absolute()) {
         return Err("SEEKDB_CACHE_DIR must be a non-empty absolute path".into());
     }
-    let manifest =
+    // The release download directory hosts the archives; its manifest comes with the crate.
+    let manifest = if prefix.is_none() && packaged_base.is_some() {
+        fs::read(&bundled).map_err(|error| format!("read packaged native manifest: {error}"))?
+    } else {
         manifest_cache::prepare_manifest(out_dir, root.as_deref(), &config, &bundled, || {
             download_manifest(&base.file_url(&config.manifest_name()))
-        })?;
+        })?
+    };
     let asset = config.asset(&manifest, target, &base)?;
     let cache = root.map(|root| native_cache::NativeCache {
         root,

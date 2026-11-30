@@ -22,7 +22,7 @@ fn windows_drive_path(text: &str) -> Result<&str, Error> {
         || !matches!(bytes[2], b'\\' | b'/')
     {
         return Err(Error::InvalidInput(
-            "the r2 Windows driver requires an absolute local drive path".into(),
+            "the Windows driver requires an absolute local drive path".into(),
         ));
     }
     Ok(text)
@@ -31,7 +31,7 @@ fn windows_drive_path(text: &str) -> Result<&str, Error> {
 #[cfg(windows)]
 pub(crate) fn c_path(path: &Path) -> Result<CString, Error> {
     use std::os::windows::ffi::OsStrExt;
-    // r2's C driver calls the Windows A APIs. Its strings use the process ANSI
+    // The C driver calls the Windows A APIs. Its strings use the process ANSI
     // code page, not necessarily UTF-8. Reject a lossy conversion explicitly.
     #[link(name = "kernel32")]
     extern "system" {
@@ -54,8 +54,7 @@ pub(crate) fn c_path(path: &Path) -> Result<CString, Error> {
     let wide: Vec<u16> = std::ffi::OsStr::new(text).encode_wide().collect();
     if wide.contains(&0) || wide.len() >= 240 {
         return Err(Error::InvalidInput(
-            "the r2 Windows driver requires a path shorter than 240 UTF-16 units without NUL"
-                .into(),
+            "the Windows driver requires a path shorter than 240 UTF-16 units without NUL".into(),
         ));
     }
     let mut used_default = 0;
@@ -81,7 +80,7 @@ pub(crate) fn c_path(path: &Path) -> Result<CString, Error> {
         )
     };
     if count == 0 || used_default != 0 {
-        return Err(Error::InvalidInput("native path cannot be represented by the Windows ANSI code page used by the r2 driver; choose another path or enable the system UTF-8 code page".into()));
+        return Err(Error::InvalidInput("native path cannot be represented by the Windows ANSI code page used by the driver; choose another path or enable the system UTF-8 code page".into()));
     }
     bytes.truncate(count as usize);
     CString::new(bytes).map_err(|_| Error::InvalidInput("native path contains NUL".into()))

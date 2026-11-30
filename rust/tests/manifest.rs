@@ -47,9 +47,12 @@ fn selects_exact_target_abi_and_applies_the_mirror_to_both_downloads() {
             "linux-aarch64-glibc2.28",
             "libseekdb.so",
         ),
-        ("x86_64-apple-darwin", "macos15.0-x86_64", "libseekdb.dylib"),
-        ("aarch64-apple-darwin", "macos15.0-arm64", "libseekdb.dylib"),
-        ("x86_64-pc-windows-msvc", "windows-x86_64", "seekdb.dll"),
+        (
+            "aarch64-apple-darwin",
+            "macos-arm64-min15.0",
+            "libseekdb.dylib",
+        ),
+        ("x86_64-pc-windows-msvc", "windows-x86_64-md", "seekdb.dll"),
     ] {
         let asset = config.asset(&bytes, target, &base).unwrap();
         assert!(asset.name.contains(platform));
@@ -121,6 +124,15 @@ fn upgrade_uses_only_metadata_and_the_matching_manifest() {
         .unwrap();
     assert_eq!(asset.version, version);
     assert_eq!(config.manifest_name(), format!("manifest-{version}.json"));
+    assert!(config
+        .asset(
+            &bytes,
+            "x86_64-apple-darwin",
+            &DownloadBase::new(None).unwrap()
+        )
+        .err()
+        .unwrap()
+        .contains("no matching asset for x86_64-apple-darwin"));
     for bad in ["../version", "", "/absolute", "1/../../other"] {
         assert!(Config::from_package(&metadata.replace(version, bad)).is_err());
     }
