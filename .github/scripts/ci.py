@@ -28,7 +28,6 @@ def select_engine():
             release.output("run_id", str(source["id"]))
             release.output("artifact", artifact)
             release.output("source_commit", source["head_sha"])
-            release.output("packaging_ref", release.PACKAGING_REF)
             release.output("dependency_key", release.dependency_key())
             release.output("timestamp", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
             print("Reusing " + source["html_url"], flush=True)

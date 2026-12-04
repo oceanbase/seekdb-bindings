@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise the real macOS dependency bundler and relocated binding runtimes."""
+"""Test relocating a prebundled macOS engine into the bindings layout."""
 
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -33,20 +32,20 @@ class MacOSRuntimeTest(unittest.TestCase):
             middle = build / "libseekdb_test_middle.dylib"
             executable = build / "seekdb"
             compiler = ["xcrun", "clang", "-mmacosx-version-min=15.0", "-Wl,-headerpad_max_install_names"]
-            subprocess.run([*compiler, "-dynamiclib", build / "leaf.c", "-install_name", leaf, "-o", leaf], check=True)
+            subprocess.run([*compiler, "-dynamiclib", build / "leaf.c", "-install_name", "@loader_path/" + leaf.name,
+                            "-o", leaf], check=True)
             subprocess.run([*compiler, "-dynamiclib", build / "middle.c", leaf,
-                            "-install_name", middle, "-o", middle], check=True)
+                            "-install_name", "@loader_path/" + middle.name, "-o", middle], check=True)
             subprocess.run([*compiler, build / "main.c", middle, "-o", executable], check=True)
-
-            distribution, _ = package.packaging_tools()
-            bundler = Path(distribution.__file__).parent / "pkg/bundle_dylibs.py"
-            spec = importlib.util.spec_from_file_location("seekdb_fixture_bundler", bundler)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
+            subprocess.run(["install_name_tool", "-change", "@loader_path/" + middle.name,
+                            "@executable_path/../lib/seekdb/" + middle.name, executable], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", executable], check=True)
             engine = root / "engine"
             (engine / "bin").mkdir(parents=True)
             shutil.copy2(executable, engine / "bin/seekdb")
-            module.bundle(engine, executable)
+            (engine / "lib/seekdb").mkdir(parents=True)
+            for library in (leaf, middle):
+                shutil.copy2(library, engine / "lib/seekdb" / library.name)
             shutil.rmtree(build)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("DYLD_")}
             self.assertEqual(subprocess.check_output([engine / "bin/seekdb"], env=environment, text=True), "42\n")

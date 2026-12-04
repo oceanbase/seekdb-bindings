@@ -70,7 +70,6 @@ jobs:
       run_id: ${{ steps.engine.outputs.run_id }}
       artifact: ${{ steps.engine.outputs.artifact }}
       source_commit: ${{ steps.engine.outputs.source_commit }}
-      packaging_ref: ${{ steps.engine.outputs.packaging_ref }}
       timestamp: ${{ steps.engine.outputs.timestamp }}
       dependency_key: ${{ steps.engine.outputs.dependency_key }}
     steps:
@@ -102,15 +101,6 @@ jobs:
       - &install-python-build-dependencies
         name: Install binding build dependencies
         run: python -m pip install --upgrade pip nanobind scikit-build-core PyMySQL aiomysql 'cmake>=3.26,<4' ninja
-      - &checkout-packaging-tools
-        name: Check out binary-format tooling
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: oceanbase/seekdb
-          ref: ${{ needs.engine.outputs.packaging_ref }}
-          path: _seekdb
-          sparse-checkout: package
-          persist-credentials: false
       - &download-engine
         name: Download the selected engine and runtime libraries
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -157,7 +147,6 @@ jobs:
       npm_config_cache: ${{ github.workspace }}/deps/.cache/npm
     steps:
       - *checkout-with-submodules
-      - *checkout-packaging-tools
       - *download-engine
       - *elf-tools
       - name: Set up Node.js 24
@@ -198,7 +187,6 @@ jobs:
         with:
           persist-credentials: false
       - *setup-python
-      - *checkout-packaging-tools
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -218,7 +206,6 @@ jobs:
       - *checkout-with-submodules
       - *setup-python
       - *install-python-build-dependencies
-      - *checkout-packaging-tools
       - *download-engine
       - *elf-tools
       - *prepare-runtime
