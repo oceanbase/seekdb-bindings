@@ -12,6 +12,7 @@ from unittest.mock import patch
 import zipfile
 
 import package
+from release import verify_bundle
 from smoke_packages import verify_jar_version
 
 
@@ -107,6 +108,35 @@ class PackageVersionsTest(unittest.TestCase):
                     self.assertEqual(actual["engine_version"], "1.4.0.0")
                     self.assertEqual(actual["package_versions"], metadata["package_versions"])
                     self.assertEqual(actual["seekdb_commit"], "a" * 40)
+
+
+class WindowsReleaseRuntimeTest(unittest.TestCase):
+    def verify(self, target, binding_runtime, engine_runtime):
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package.write_json(root / (target + "-provenance.json"), {
+                "bindings_commit": commit, "target": target,
+                "msvc_runtime": binding_runtime, "engine_platform": {"msvc_runtime": engine_runtime},
+                "package_versions": dict.fromkeys(package.VERSION_COMPONENTS, "1.4.1"),
+            })
+            package.write_json(root / (target + "-smoke.json"), {
+                "target": target, "status": "passed", "source_commit": commit, "packages": ["sdk"],
+            })
+            (root / ("libseekdb-1.4.1-" + target + "-fixture.tar.gz")).write_bytes(b"fixture")
+            for path in list(root.iterdir()):
+                path.with_name(path.name + ".sha256").write_text(package.digest(path) + "  " + path.name + "\n")
+            return verify_bundle(root, "windows-x86_64", commit)
+
+    def test_release_accepts_mt_bundle(self):
+        _, _, components, _ = self.verify("windows-x86_64-mt", "MT", "MT")
+        self.assertEqual(components, ["sdk"])
+
+    def test_release_rejects_md_bundle_and_mismatched_provenance(self):
+        for suffix, binding, engine in (("md", "MD", "MD"), ("mt", "MT", "MD"), ("mt", None, "MT")):
+            with self.subTest(suffix=suffix, binding=binding, engine=engine):
+                with self.assertRaisesRegex(ValueError, "Windows release requires MT"):
+                    self.verify("windows-x86_64-" + suffix, binding, engine)
 
 
 class JarVersionsTest(unittest.TestCase):
