@@ -104,7 +104,7 @@ def native_smoke(prefix, work):
     client = work / package.executable_name("client")
     source = SOURCES / "native.c"
     if os.name == "nt":
-        command = ["cl", "/nologo", "/MD", "/I" + str(prefix / "include"), source,
+        command = ["cl", "/nologo", "/MT", "/I" + str(prefix / "include"), source,
                    native / "seekdb.lib", "/Fe:" + str(client)]
     else:
         command = ["cc", "-I" + str(prefix / "include"), source, "-L" + str(native), "-lseekdb",

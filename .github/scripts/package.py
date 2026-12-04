@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "build/package"
 DIST = ROOT / "dist"
 # The merged binary-distribution protocol; sparse-checkout only its packaging tools.
-PACKAGING_REF = "8084119a13832873c5ef68732f556d2a924e10ea"
+PACKAGING_REF = "82dcfc43fed3489236a9702c13cc2a4bbb3dfdbe"
 NDK_VERSION = "27.3.13750724"
 VERSION_COMPONENTS = ("sdk", "python", "node", "java", "android")
 VERSION_ENV = ("PACKAGE_VERSION", *["PACKAGE_" + name.upper() + "_VERSION" for name in VERSION_COMPONENTS])
@@ -138,7 +138,7 @@ def matrix():
     for item in targets:
         binary = {
             "linux": "linux-%s-glibc%s" % (item["arch"], baseline),
-            "macos": "macos15-arm64", "windows": "windows-x86_64-md", "android": "android-arm64-api26",
+            "macos": "macos15-arm64", "windows": "windows-x86_64-mt", "android": "android-arm64-api26",
         }[item["os"]]
         item["artifact"] = "binary-" + binary
         if item["artifact"] not in artifacts:
@@ -256,6 +256,8 @@ def runtime():
         raise ValueError("Binary source commit does not match the selected workflow run")
     if target["os"] == "linux" and bd.version_tuple(target["glibc"]) > bd.version_tuple("2.28"):
         raise ValueError("Bindings require an engine compatible with glibc 2.28")
+    if target["os"] == "windows" and target.get("msvc_runtime") != "MT":
+        raise ValueError("Windows bindings require an /MT engine")
     if target["os"] in ("linux", "android"):
         try:
             for path, kind in symbols.native_files(prefix):
@@ -276,6 +278,8 @@ def repair_native(directory):
     bd, symbols = packaging_tools()
     layout = os.environ["PACKAGE_OS"]
     for path, kind in symbols.native_files(directory):
+        if layout == "windows" and kind == "pe":
+            bd.windows_mt_imports(path)
         if layout in ("linux", "android") and path.name == "seekdb":
             current = bd.dynamic(path) if layout == "linux" else subprocess.check_output(
                 [symbols.tool("readelf", layout), "-dW", str(path)], text=True)
@@ -371,7 +375,7 @@ def sdk(engine, metadata):
         "-DSEEKDB_BUILD_PYTHON=OFF", "-DSEEKDB_BUILD_JAVA=" + ("ON" if selected("java") else "OFF"),
         "-DSEEKDB_BIN=" + str(engine / "bin" / executable_name("seekdb"))]
     if layout == "windows":
-        arguments += ["-G", "Visual Studio 17 2022", "-A", "x64", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DWITH_SSL=SCHANNEL"]
+        arguments += ["-G", "Visual Studio 17 2022", "-A", "x64", "-DWITH_SSL=SCHANNEL"]
     else:
         ssl = openssl()
         arguments += ["-DWITH_SSL=OPENSSL", "-DOPENSSL_USE_STATIC_LIBS=TRUE", "-DOPENSSL_ROOT_DIR=" + str(ssl),
@@ -414,9 +418,11 @@ def sdk(engine, metadata):
          "--version", metadata["package_versions"]["python"],
          "--layout", layout, "--tls-provider", metadata["tls_provider"]])
     metadata["target"] = os.environ["PACKAGE_TARGET"] + {
-        "linux": "-glibc2.28", "macos": "-min15.0", "windows": "-md", "android": "-api28",
+        "linux": "-glibc2.28", "macos": "-min15.0", "windows": "-mt", "android": "-api28",
     }[layout]
     repair_native(native)
+    if layout == "windows":
+        metadata["msvc_runtime"] = "MT"
     if layout != "android":
         run([native / executable_name("seekdb"), "-V"])
         code = "import ctypes,os,sys;" + ("handle=os.add_dll_directory(sys.argv[1]);" if layout == "windows" else "")
@@ -463,8 +469,6 @@ def python_wheels():
         environment["CIBW_BEFORE_BUILD_LINUX"] = ""
         settings.update({"cmake.define.SEEKDB_SDK_DIR": "/seekdb-sdk",
                          "cmake.define.CMAKE_CXX_FLAGS": "-static-libstdc++ -static-libgcc"})
-    elif layout == "windows":
-        settings["cmake.define.CMAKE_MSVC_RUNTIME_LIBRARY"] = "MultiThreadedDLL"
     environment["CIBW_CONFIG_SETTINGS"] = " ".join(key + "=" + shlex.quote(value) for key, value in settings.items())
     with python_project_version(metadata["package_versions"]["python"]):
         run([sys.executable, "-m", "cibuildwheel", ".", "--output-dir", DIST], cwd=ROOT / "python", env=environment)
@@ -472,12 +476,16 @@ def python_wheels():
         # Let the runner read the container's private pip files when saving deps/.
         run(["docker", "run", "--rm", "-v", str(ROOT / "deps/.cache") + ":/seekdb-cache", image,
              "chown", "-R", "%s:%s" % (os.getuid(), os.getgid()), "/seekdb-cache/cibuildwheel-pip"])
-    _, symbols = packaging_tools()
+    bd, symbols = packaging_tools()
     for wheel in DIST.glob("*.whl"):
         checked = WORK / ("checked-" + wheel.stem)
         with zipfile.ZipFile(wheel) as stream:
             stream.extractall(checked)
         symbols.verify_stripped(checked)
+        if layout == "windows":
+            for path, kind in symbols.native_files(checked):
+                if kind == "pe":
+                    bd.windows_mt_imports(path)
         verify_license_bundle(checked)
         wheel.with_name(wheel.name + ".sha256").write_text(digest(wheel) + "  " + wheel.name + "\n")
 
