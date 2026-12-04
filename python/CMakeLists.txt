@@ -11,6 +11,10 @@ endif()
 if (SEEKDB_PYTHON_STANDALONE)
     project(python-client LANGUAGES CXX)
 
+    if(MSVC)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
+
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -80,6 +84,10 @@ endif()
 
 # ------ Build the extension ------
 nanobind_add_module(pylibseekdb STABLE_ABI src/bindings.cpp)
+if(MSVC)
+    # nanobind decodes native exception messages as UTF-8.
+    target_compile_options(pylibseekdb PRIVATE /utf-8)
+endif()
 if(DEFINED SKBUILD_PROJECT_VERSION_FULL)
     target_compile_definitions(pylibseekdb PRIVATE SEEKDB_PYTHON_VERSION="${SKBUILD_PROJECT_VERSION_FULL}")
 endif()

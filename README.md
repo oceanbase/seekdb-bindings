@@ -157,7 +157,7 @@ the engine. Test orchestration lives in `.github/scripts/ci.py`.
 | --- | --- | --- |
 | Linux x86_64 / aarch64 | C SDK, Python wheels, Node.js tarball, Java/JNI archive | glibc 2.28 |
 | macOS arm64 | C SDK, Python wheels, Node.js tarball, Java/JNI archive | macOS 15.0 |
-| Windows x86_64 | C SDK, Python wheels, Node.js tarball, Java/JNI archive | Windows 10, MSVC `/MD` |
+| Windows x86_64 | C SDK, Python wheels, Node.js tarball, Java/JNI archive | Windows 10, static MSVC CRT (`/MT`) |
 | Android arm64 | C SDK, Java classes and JNI/engine AAR | Android 9 / API 28 |
 
 Linux binding packages are built in the native manylinux 2.28 image. Either a

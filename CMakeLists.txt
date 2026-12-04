@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(seekdb_driver C CXX)
 
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -54,7 +58,6 @@ target_include_directories(mariadb_client INTERFACE
 target_link_libraries(mariadb_client INTERFACE mariadbclient)
 
 if(BUILD_TESTING)
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     add_subdirectory(deps/googletest EXCLUDE_FROM_ALL)
     include(GoogleTest)
 endif()

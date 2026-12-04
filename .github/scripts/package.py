@@ -27,7 +27,7 @@ import native_runtime
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "build/package"
 DIST = ROOT / "dist"
-WINDOWS_RUNTIME = "MD"
+WINDOWS_RUNTIME = "MT"
 NDK_VERSION = "27.3.13750724"
 VERSION_COMPONENTS = ("sdk", "python", "node", "java", "android")
 VERSION_ENV = ("PACKAGE_VERSION", *["PACKAGE_" + name.upper() + "_VERSION" for name in VERSION_COMPONENTS])
@@ -357,7 +357,7 @@ def sdk(engine, metadata):
         "-DSEEKDB_BUILD_PYTHON=OFF", "-DSEEKDB_BUILD_JAVA=" + ("ON" if selected("java") else "OFF"),
         "-DSEEKDB_BIN=" + str(engine / "bin" / executable_name("seekdb"))]
     if layout == "windows":
-        arguments += ["-G", "Visual Studio 17 2022", "-A", "x64", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DWITH_SSL=SCHANNEL"]
+        arguments += ["-G", "Visual Studio 17 2022", "-A", "x64", "-DWITH_SSL=SCHANNEL"]
     else:
         ssl = openssl()
         arguments += ["-DWITH_SSL=OPENSSL", "-DOPENSSL_USE_STATIC_LIBS=TRUE", "-DOPENSSL_ROOT_DIR=" + str(ssl),
@@ -403,6 +403,8 @@ def sdk(engine, metadata):
         "linux": "-glibc2.28", "macos": "-min15.0", "windows": "-" + WINDOWS_RUNTIME.lower(), "android": "-api28",
     }[layout]
     repair_native(native)
+    if layout == "windows":
+        metadata["msvc_runtime"] = WINDOWS_RUNTIME
     if layout != "android":
         run([native / executable_name("seekdb"), "-V"])
         code = "import ctypes,os,sys;" + ("handle=os.add_dll_directory(sys.argv[1]);" if layout == "windows" else "")
@@ -449,8 +451,6 @@ def python_wheels():
         environment["CIBW_BEFORE_BUILD_LINUX"] = ""
         settings.update({"cmake.define.SEEKDB_SDK_DIR": "/seekdb-sdk",
                          "cmake.define.CMAKE_CXX_FLAGS": "-static-libstdc++ -static-libgcc"})
-    elif layout == "windows":
-        settings["cmake.define.CMAKE_MSVC_RUNTIME_LIBRARY"] = "MultiThreadedDLL"
     environment["CIBW_CONFIG_SETTINGS"] = " ".join(key + "=" + shlex.quote(value) for key, value in settings.items())
     with python_project_version(metadata["package_versions"]["python"]):
         run([sys.executable, "-m", "cibuildwheel", ".", "--output-dir", DIST], cwd=ROOT / "python", env=environment)

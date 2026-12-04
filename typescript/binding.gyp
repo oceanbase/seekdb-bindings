@@ -18,7 +18,15 @@
           "ldflags": ["-Wl,--as-needed", "-Wl,-rpath,'$$ORIGIN'"]
         }],
         ["OS=='win'", {
-          "libraries": ["<(module_root_dir)/../build/node-sdk/Release/seekdb.lib"]
+          "libraries": ["<(module_root_dir)/../build/node-sdk/Release/seekdb.lib"],
+          "configurations": {
+            "Debug": {
+              "msvs_settings": { "VCCLCompilerTool": { "RuntimeLibrary": 1 } }
+            },
+            "Release": {
+              "msvs_settings": { "VCCLCompilerTool": { "RuntimeLibrary": 0 } }
+            }
+          }
         }]
       ]
     }

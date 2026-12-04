@@ -113,6 +113,10 @@ def verify_bundle(directory, platform, commit):
     target = metadata["target"]
     if not target.startswith(platform + "-") or provenance.name != target + "-provenance.json":
         raise ValueError("Artifact platform and provenance do not match")
+    if platform == "windows-x86_64" and (
+            target != "windows-x86_64-mt" or metadata.get("msvc_runtime") != "MT"
+            or metadata.get("engine_platform", {}).get("msvc_runtime") != "MT"):
+        raise ValueError("Windows release requires MT for both bindings and engine")
     if metadata["bindings_commit"] != commit:
         raise ValueError("Artifact bindings commit does not match its workflow run")
     report_name = target + "-smoke.json"
