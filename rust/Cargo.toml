@@ -1,6 +1,6 @@
 [package]
 name = "seekdb"
-version = "1.4.1"
+version = "1.4.2"
 edition = "2021"
 license = "Apache-2.0"
 description = "Local seekdb lifecycle bindings for Rust"
@@ -15,13 +15,13 @@ build = "build.rs"
 include = ["Cargo.toml", "Cargo.lock", "build.rs", "build_cache.rs", "bundle_manifest.rs", "manifest_cache.rs", "native_cache.rs", "bundles/*.json", "src/**", "examples/**", "tests/*.rs", "LICENSE", "NOTICE", "PATENTS", "THIRD_PARTY_NOTICES.md", "README.md", "docs/**"]
 
 [package.metadata.seekdb]
-native-version = "1.4.1"
-manifest-sha256 = "8a0efa7712c822bfad8abac40102aed578f8036ddaf3353e6c57b7247ba269fa"
-download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1/"
+native-version = "1.4.2"
+manifest-sha256 = "fb9543faf8047a56e2e40afd536b8e5d6dec04c572e5d70ab45b5c665c92d798"
+download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1%2Bhotfix.1/"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-unknown-linux-gnu"
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
 
 [dependencies]
 dirs = "6"

@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "package": "libseekdb",
+  "package_version": "1.4.2",
+  "engine_version": "1.4.1.1",
+  "release": "https://github.com/oceanbase/seekdb-bindings/releases/tag/v1.4.1%2Bhotfix.1",
+  "sources": {
+    "seekdb": {
+      "repository": "https://github.com/oceanbase/seekdb",
+      "commit": "5134733b0fd77ba5bc157209aa1c32120c2adcbe"
+    },
+    "seekdb_bindings": {
+      "repository": "https://github.com/oceanbase/seekdb-bindings",
+      "commit": "0d1cd473db05b37f51496116ca4b7187545f5eb6"
+    }
+  },
+  "artifacts": [
+    {
+      "platform": "linux-x86_64-glibc2.28",
+      "os": "linux",
+      "architecture": "x86_64",
+      "minimum_glibc": "2.28",
+      "runtime": {
+        "file": "libseekdb-1.4.2-linux-x86_64-glibc2.28-20261207T092502Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 53865840,
+        "sha256": "1a76ad5599980ae96eba641c0e08a0175573a3c54038f97d7fd0ac9c19c122df"
+      }
+    },
+    {
+      "platform": "linux-aarch64-glibc2.28",
+      "os": "linux",
+      "architecture": "aarch64",
+      "minimum_glibc": "2.28",
+      "runtime": {
+        "file": "libseekdb-1.4.2-linux-aarch64-glibc2.28-20261207T092505Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 49076691,
+        "sha256": "bd57cea22163706f9a564521a98a9b99bf1e6f32ebabcb2e008680fffd47ef58"
+      }
+    },
+    {
+      "platform": "macos-arm64-min15.0",
+      "os": "macos",
+      "architecture": "arm64",
+      "minimum_os_version": "15.0",
+      "runtime": {
+        "file": "libseekdb-1.4.2-macos-arm64-min15.0-20261207T092508Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48550412,
+        "sha256": "3ff44289fa36b19547a81f3cc396ceed55ea0800297ee9e4547b3ccec4593868"
+      }
+    },
+    {
+      "platform": "windows-x86_64-md",
+      "os": "windows",
+      "architecture": "x86_64",
+      "runtime": {
+        "file": "libseekdb-1.4.2-windows-x86_64-md-20261207T092500Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48472114,
+        "sha256": "a7acb037f391a85d49f49dea7c4d0aa96ccf62de1a4073e17314c3faf8194c2f"
+      }
+    }
+  ]
+}
