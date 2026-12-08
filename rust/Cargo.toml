@@ -1,6 +1,6 @@
 [package]
 name = "seekdb"
-version = "1.4.2"
+version = "1.4.1-post.3"
 edition = "2021"
 license = "Apache-2.0"
 description = "Local seekdb lifecycle bindings for Rust"
