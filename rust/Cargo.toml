@@ -15,8 +15,8 @@ build = "build.rs"
 include = ["Cargo.toml", "Cargo.lock", "build.rs", "build_cache.rs", "bundle_manifest.rs", "manifest_cache.rs", "native_cache.rs", "bundles/*.json", "src/**", "examples/**", "tests/*.rs", "LICENSE", "NOTICE", "PATENTS", "THIRD_PARTY_NOTICES.md", "README.md", "docs/**"]
 
 [package.metadata.seekdb]
-native-version = "1.4.2"
-manifest-sha256 = "fb9543faf8047a56e2e40afd536b8e5d6dec04c572e5d70ab45b5c665c92d798"
+native-version = "1.4.1.post3"
+manifest-sha256 = "ad371622536cb4e8f17cfe2ec838c5754f8e32750779ac33b86a27bc3e0c0655"
 download-base-url = "https://github.com/oceanbase/seekdb-bindings/releases/download/v1.4.1%2Bhotfix.1/"
 
 [package.metadata.docs.rs]

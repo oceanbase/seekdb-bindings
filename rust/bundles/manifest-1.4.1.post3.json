@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "package": "libseekdb",
-  "package_version": "1.4.2",
+  "package_version": "1.4.1.post3",
   "engine_version": "1.4.1.1",
   "release": "https://github.com/oceanbase/seekdb-bindings/releases/tag/v1.4.1%2Bhotfix.1",
   "sources": {
@@ -21,9 +21,9 @@
       "architecture": "x86_64",
       "minimum_glibc": "2.28",
       "runtime": {
-        "file": "libseekdb-1.4.2-linux-x86_64-glibc2.28-20261207T092502Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
-        "size_bytes": 53865840,
-        "sha256": "1a76ad5599980ae96eba641c0e08a0175573a3c54038f97d7fd0ac9c19c122df"
+        "file": "libseekdb-1.4.1.post3-linux-x86_64-glibc2.28-20261208T010854Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 53865671,
+        "sha256": "1aed048c107382f7ec79b3183492af1c17e707ff34fbcd57eb2191b4dfc34a91"
       }
     },
     {
@@ -32,9 +32,9 @@
       "architecture": "aarch64",
       "minimum_glibc": "2.28",
       "runtime": {
-        "file": "libseekdb-1.4.2-linux-aarch64-glibc2.28-20261207T092505Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
-        "size_bytes": 49076691,
-        "sha256": "bd57cea22163706f9a564521a98a9b99bf1e6f32ebabcb2e008680fffd47ef58"
+        "file": "libseekdb-1.4.1.post3-linux-aarch64-glibc2.28-20261208T010853Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 49076316,
+        "sha256": "280198202b83156a0d64074b818c56ef531b5d242c1736d12918c137b57918df"
       }
     },
     {
@@ -43,9 +43,9 @@
       "architecture": "arm64",
       "minimum_os_version": "15.0",
       "runtime": {
-        "file": "libseekdb-1.4.2-macos-arm64-min15.0-20261207T092508Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
-        "size_bytes": 48550412,
-        "sha256": "3ff44289fa36b19547a81f3cc396ceed55ea0800297ee9e4547b3ccec4593868"
+        "file": "libseekdb-1.4.1.post3-macos-arm64-min15.0-20261208T010853Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48550127,
+        "sha256": "ced3fb02f5f768409fb5cea23ea9e00e91cb977bd28a0bc36e1a459180e839f6"
       }
     },
     {
@@ -53,9 +53,9 @@
       "os": "windows",
       "architecture": "x86_64",
       "runtime": {
-        "file": "libseekdb-1.4.2-windows-x86_64-md-20261207T092500Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
-        "size_bytes": 48472114,
-        "sha256": "a7acb037f391a85d49f49dea7c4d0aa96ccf62de1a4073e17314c3faf8194c2f"
+        "file": "libseekdb-1.4.1.post3-windows-x86_64-md-20261208T010853Z-sdb5134733b0fd7-bnd0d1cd473db05.tar.gz",
+        "size_bytes": 48471700,
+        "sha256": "b35cddc2f0b2c6df7bc765cfa4004cd01aac0f049e7de583b19dd3f6e16ee4a3"
       }
     }
   ]
