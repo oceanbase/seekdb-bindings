@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "seekdb"
-version = "1.4.1-post.3"
+version = "1.4.2"
 dependencies = [
  "dirs",
  "flate2",
