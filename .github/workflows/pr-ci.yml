@@ -3,22 +3,8 @@ name: Pull Request Build and Test
 on:
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/pull_request_template.md'
-      - 'README.md'
-      - 'README_CN.md'
-      - 'CONTRIBUTING.md'
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/pull_request_template.md'
-      - 'README.md'
-      - 'README_CN.md'
-      - 'CONTRIBUTING.md'
 
 permissions:
   contents: read
@@ -35,9 +21,37 @@ env:
   BUILD_JOBS: 0
 
 jobs:
+  changes:
+    name: Select CI jobs
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      format_check: ${{ steps.select.outputs.format_check }}
+      engine: ${{ steps.select.outputs.engine }}
+      test: ${{ steps.select.outputs.test }}
+      node_test: ${{ steps.select.outputs.node_test }}
+      macos_runtime_test: ${{ steps.select.outputs.macos_runtime_test }}
+      asan_ubsan_test: ${{ steps.select.outputs.asan_ubsan_test }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify CI job selection rules
+        run: python3 .github/scripts/test_ci_selection.py
+      - name: Select jobs from changed paths
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: python3 .github/scripts/ci.py select-jobs
+
   format-check:
     name: Format check
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.format_check == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -65,6 +79,8 @@ jobs:
 
   engine:
     name: Select prebuilt seekdb
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-22.04
     outputs:
       run_id: ${{ steps.engine.outputs.run_id }}
@@ -84,7 +100,8 @@ jobs:
 
   test:
     name: Build and test
-    needs: engine
+    needs: [changes, engine]
+    if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-22.04
     steps:
       - &checkout-with-submodules
@@ -136,7 +153,8 @@ jobs:
 
   node-test:
     name: Node.js build and test
-    needs: engine
+    needs: [changes, engine]
+    if: needs.changes.outputs.node_test == 'true'
     runs-on: ubuntu-22.04
     env:
       BINARY_RUN_ID: ${{ needs.engine.outputs.run_id }}
@@ -180,7 +198,8 @@ jobs:
 
   macos-runtime-test:
     name: macOS runtime relocation test
-    needs: engine
+    needs: changes
+    if: needs.changes.outputs.macos_runtime_test == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -196,7 +215,8 @@ jobs:
 
   asan-ubsan-test:
     name: ASan/UBSan build and test
-    needs: engine
+    needs: [changes, engine]
+    if: needs.changes.outputs.asan_ubsan_test == 'true'
     runs-on: ubuntu-22.04
     env:
       SEEKDB_SANITIZER_FLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer
