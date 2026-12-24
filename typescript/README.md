@@ -76,11 +76,49 @@ Confirm publish rights to the chosen npm scope. The existing `seekdb` SDK uses
 `@seekdb/js-bindings`, whose `open/connect/execute` API differs from this package's
 lifecycle API. Adapting that SDK is required before replacing its native package.
 
+## Supported platforms and validation policy
+
+Prebuilt `@oceanbase/seekdb-node` releases distribute platform-specific native
+runtimes through `optionalDependencies` (defined in `src/platforms.json`):
+
+- Linux x64 (`glibc 2.28+`) — `@oceanbase/seekdb-node-linux-x64-gnu`
+- Linux arm64 (`glibc 2.28+`) — `@oceanbase/seekdb-node-linux-arm64-gnu`
+- macOS arm64 (Apple Silicon) — `@oceanbase/seekdb-node-darwin-arm64`
+- Windows x64 — `@oceanbase/seekdb-node-win32-x64`
+
+Validation is **runtime-only** (no `postinstall` or install-time script):
+
+- Published packages ship with no npm lifecycle scripts so `npm install --ignore-scripts`,
+  hardened CI environments, cross-platform lockfile updates, and transitive or optional
+  dependencies work predictably without failing or downloading binaries at install time.
+- Importing `@oceanbase/seekdb-node` validates the host OS, CPU architecture, Linux
+  glibc requirement, and presence of the matching optional platform package.
+- Calling `seekdb.open()` or `seekdb.checkPlatform()` loads the native addon on first
+  use and validates `platform.json`.
+
+### Troubleshooting installation and load errors
+
+- **`darwin/x64` (`SEEKDB_UNSUPPORTED_PLATFORM`)**: This release does not include an
+  Intel Mac (`darwin/x64`) runtime. If you are on Apple Silicon running x64 Node.js
+  under Rosetta, switch to native `arm64` Node.js and reinstall dependencies. On an
+  Intel Mac, an Apple Silicon Mac or another supported platform is required.
+- **Linux musl / Alpine (`SEEKDB_UNSUPPORTED_LIBC`)**: Linux packages require glibc
+  2.28 or newer; musl/Alpine is not supported.
+- **Missing optional platform package (`SEEKDB_MISSING_NATIVE_PACKAGE`)**: Ensure
+  optional dependencies are enabled (do not pass `--omit=optional` or `--no-optional`),
+  reinstall dependencies on the target host, and avoid copying `node_modules` across
+  operating systems or CPU architectures.
+- **Installed package failed to load (`SEEKDB_NATIVE_LOAD_FAILED`)**: The matching
+  platform package is present, so the failure comes from loading the native addon or
+  its shared libraries. Inspect the attached error `cause` and reinstall dependencies
+  for the current host.
+
 ## Use
 
-Importing the package does not load native files. `seekdb.open()` checks the
-platform and loads the native addon on first use. Call `seekdb.checkPlatform()`
-at startup if you want to validate and load it earlier.
+In a packaged `@oceanbase/seekdb-node` install, importing the package resolves
+and imports the matching platform package, while the native `.node` addon itself
+is loaded lazily on first `seekdb.open()` call. Call `seekdb.checkPlatform()` at
+startup if you want to validate and load the native addon earlier.
 
 ```js
 import { seekdb } from "@oceanbase/seekdb-node";
