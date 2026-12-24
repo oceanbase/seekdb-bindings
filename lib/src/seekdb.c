@@ -16,7 +16,10 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -283,110 +286,155 @@ static char *concat_strings(const char *left, const char *right)
 }
 
 #ifndef _WIN32
-static void cleanup_unix_socket_alias(SeekdbHandleImpl *h)
+#ifndef __ANDROID__
+/* POSIX directory names can contain arbitrary bytes. Language bindings expose
+ * unix_socket as text, so decoding a lossy path could select a different DB. */
+static bool socket_path_is_utf8(const char *path, size_t length)
 {
-#ifdef __ANDROID__
-    if (h && h->socket_dir_fd >= 0) {
-        close(h->socket_dir_fd);
-        h->socket_dir_fd = -1;
+    const MARIADB_CHARSET_INFO *utf8 = mariadb_get_charset_by_name("utf8mb4");
+    const char *end = path + length;
+    while (path < end) {
+        if ((unsigned char)*path < 0x80) {
+            ++path;
+            continue;
+        }
+        unsigned int width = utf8 && utf8->mb_valid ? utf8->mb_valid(path, end) : 0;
+        /* Connector/C also accepts UTF-16 surrogate code points. */
+        if (!width || ((unsigned char)path[0] == 0xed && (unsigned char)path[1] >= 0xa0))
+            return false;
+        path += width;
     }
+    return true;
+}
 #endif
-    if (!h || !h->socket_alias_dir)
-        return;
 
-    char run_link[128];
-    const int n = snprintf(run_link, sizeof(run_link), "%s/run", h->socket_alias_dir);
-    if (n >= 0 && (size_t)n < sizeof(run_link)) {
-        if (unlink(run_link) != 0 && errno != ENOENT)
-            tlog("cleanup_unix_socket_alias: unlink(%s) failed: errno=%d\n", run_link, errno);
-    }
-    else {
-        tlog("cleanup_unix_socket_alias: alias path unexpectedly long: %s\n", h->socket_alias_dir);
+#ifdef __APPLE__
+/* Concurrent opens may race before the startup lock. Publish the link in one
+ * operation and never remove it on close: other processes may still use it. */
+static int ensure_socket_link(const char *path, const char *resolved_dir)
+{
+    if (symlink(resolved_dir, path) != 0 && errno != EEXIST) {
+        set_open_error("Cannot create Unix socket link %s: %s. Use a short UTF-8 database path",
+                       path, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
     }
 
-    if (rmdir(h->socket_alias_dir) != 0 && errno != ENOENT) {
-        tlog("cleanup_unix_socket_alias: rmdir(%s) failed: errno=%d\n", h->socket_alias_dir, errno);
+    struct stat entry;
+    if (lstat(path, &entry) != 0) {
+        set_open_error("Cannot inspect Unix socket link %s: %s", path, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
     }
-    xfree(h->socket_alias_dir);
-    h->socket_alias_dir = NULL;
+    if (!S_ISLNK(entry.st_mode) || entry.st_uid != geteuid()) {
+        set_open_error("Refusing Unix socket path %s: expected a symlink owned by the current user",
+                       path);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+
+    /* Do not accept a chain through a replaceable link, even if it currently
+     * resolves to the right directory. readlink does not append a terminator. */
+    char target[PATH_MAX];
+    ssize_t n = readlink(path, target, sizeof(target));
+    if (n < 0) {
+        set_open_error("Cannot read Unix socket link %s: %s", path, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    if ((size_t)n == sizeof(target) || (size_t)n != strlen(resolved_dir) ||
+        memcmp(target, resolved_dir, (size_t)n) != 0) {
+        set_open_error("Refusing Unix socket link %s: target differs from %s", path, resolved_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    return SEEKDB_SUCCESS;
+}
+#endif
+
+static const char socket_suffix[] = "/sql.sock";
+static const size_t socket_path_capacity = sizeof(((struct sockaddr_un *)0)->sun_path);
+
+static int prepare_short_socket_path(SeekdbHandleImpl *h, const char *run_dir)
+{
+    struct stat directory;
+    if (stat(run_dir, &directory) != 0) {
+        set_open_error("Cannot stat socket directory %s: %s", run_dir, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    if (!S_ISDIR(directory.st_mode)) {
+        set_open_error("Expected a directory for the Unix socket at %s", run_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+
+    char short_dir[64];
+    int n;
+#if defined(__linux__)
+    /* Keep the directory alive until destroy_handle(), including on open errors.
+     * The kernel releases it even when the client is killed. */
+    h->socket_dir_fd = open(run_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (h->socket_dir_fd < 0) {
+        set_open_error("Cannot open socket directory %s: %s", run_dir, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+#ifdef __ANDROID__
+    n = snprintf(short_dir, sizeof(short_dir), "/proc/self/fd/%d", h->socket_dir_fd);
+#else
+    /* An external client using connection_options() has its own /proc/self. */
+    n = snprintf(short_dir, sizeof(short_dir), "/proc/%lld/fd/%d", (long long)getpid(),
+                 h->socket_dir_fd);
+#endif
+#elif defined(__APPLE__)
+    /* The run directory survives a server restart, while sql.sock is replaced. */
+    n = snprintf(short_dir, sizeof(short_dir), "/tmp/seekdb-%u-%llu", (unsigned)directory.st_dev,
+                 (unsigned long long)directory.st_ino);
+#else
+    n = -1;
+#endif
+
+    if (n <= 0 || (size_t)n >= sizeof(short_dir) ||
+        (size_t)n + sizeof(socket_suffix) > socket_path_capacity) {
+        set_open_error("Cannot shorten Unix socket path for %s. Use a short UTF-8 database path",
+                       run_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+#ifdef __APPLE__
+    if (ensure_socket_link(short_dir, run_dir) != SEEKDB_SUCCESS)
+        return SEEKDB_INTERNAL_ERROR;
+#endif
+
+    /* A broken alias must not look like an absent server to probe_server(). */
+    struct stat target;
+    if (stat(short_dir, &target) != 0 || target.st_dev != directory.st_dev ||
+        target.st_ino != directory.st_ino) {
+        set_open_error(
+            "Cannot resolve a short Unix socket path for %s. Use a short UTF-8 database directory",
+            run_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    h->sock_path = concat_strings(short_dir, socket_suffix);
+    return h->sock_path ? SEEKDB_SUCCESS : SEEKDB_INTERNAL_ERROR;
 }
 
-static int prepare_unix_socket_alias(SeekdbHandleImpl *h, const char *run_dir)
+/* The server binds run/sql.sock relative to its working directory. Clients
+ * need an absolute name that fits sun_path, even before the socket exists. */
+static int prepare_unix_socket_path(SeekdbHandleImpl *h, const char *run_dir)
 {
 #ifdef __ANDROID__
-    /* A process-local directory reference avoids /tmp and long socket addresses. */
-    int dir_fd = open(run_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dir_fd < 0) {
-        tlog("prepare_unix_socket_alias: open(%s) failed: errno=%d\n", run_dir, errno);
-        return SEEKDB_INTERNAL_ERROR;
-    }
-    char socket_path[64];
-    int n = snprintf(socket_path, sizeof(socket_path), "/proc/self/fd/%d/sql.sock", dir_fd);
-    if (n < 0 || (size_t)n >= sizeof(socket_path)) {
-        close(dir_fd);
-        return SEEKDB_INTERNAL_ERROR;
-    }
-    h->sock_path = xstrdup(socket_path);
-    if (!h->sock_path) {
-        close(dir_fd);
-        return SEEKDB_INTERNAL_ERROR;
-    }
-    h->socket_dir_fd = dir_fd;
-    return SEEKDB_SUCCESS;
+    return prepare_short_socket_path(h, run_dir);
 #else
-    char *resolved_run_dir = realpath(run_dir, NULL);
-    if (!resolved_run_dir) {
-        tlog("prepare_unix_socket_alias: realpath(%s) failed: errno=%d\n", run_dir, errno);
+    char *resolved = realpath(run_dir, NULL);
+    if (!resolved) {
+        set_open_error("Cannot resolve socket directory %s: %s", run_dir, strerror(errno));
         return SEEKDB_INTERNAL_ERROR;
     }
-
-    char alias_template[128];
-    const int template_n = snprintf(alias_template, sizeof(alias_template),
-                                    "/tmp/pylibseekdb-uds-%lld-XXXXXX", (long long)getpid());
-    if (template_n < 0 || (size_t)template_n >= sizeof(alias_template)) {
-        tlog("prepare_unix_socket_alias: alias template truncated\n");
-        xfree(resolved_run_dir);
-        return SEEKDB_INTERNAL_ERROR;
+    int rc;
+    const size_t length = strlen(resolved);
+    if (length + sizeof(socket_suffix) <= socket_path_capacity &&
+        socket_path_is_utf8(resolved, length)) {
+        h->sock_path = concat_strings(resolved, socket_suffix);
+        rc = h->sock_path ? SEEKDB_SUCCESS : SEEKDB_INTERNAL_ERROR;
     }
-
-    if (!mkdtemp(alias_template)) {
-        tlog("prepare_unix_socket_alias: mkdtemp(%s) failed: errno=%d\n", alias_template, errno);
-        xfree(resolved_run_dir);
-        return SEEKDB_INTERNAL_ERROR;
+    else {
+        rc = prepare_short_socket_path(h, resolved);
     }
-
-    char *alias_dir = xstrdup(alias_template);
-    char *run_link = concat_strings(alias_template, "/run");
-    char *sock_path = concat_strings(alias_template, "/run/sql.sock");
-    if (!alias_dir || !run_link || !sock_path) {
-        tlog("prepare_unix_socket_alias: allocation failed\n");
-        xfree(alias_dir);
-        xfree(run_link);
-        xfree(sock_path);
-        rmdir(alias_template);
-        xfree(resolved_run_dir);
-        return SEEKDB_INTERNAL_ERROR;
-    }
-
-    if (symlink(resolved_run_dir, run_link) != 0) {
-        tlog("prepare_unix_socket_alias: symlink(%s -> %s) failed: errno=%d\n", run_link,
-             resolved_run_dir, errno);
-        xfree(alias_dir);
-        xfree(run_link);
-        xfree(sock_path);
-        rmdir(alias_template);
-        xfree(resolved_run_dir);
-        return SEEKDB_INTERNAL_ERROR;
-    }
-
-    h->socket_alias_dir = alias_dir;
-    h->sock_path = sock_path;
-    tlog("prepare_unix_socket_alias: %s -> %s (socket=%s)\n", run_link, resolved_run_dir,
-         h->sock_path);
-
-    xfree(run_link);
-    xfree(resolved_run_dir);
-    return SEEKDB_SUCCESS;
+    free(resolved);
+    return rc;
 #endif
 }
 #endif
@@ -399,8 +447,9 @@ static void destroy_handle(SeekdbHandleImpl *h)
         flock_close(h->clients_lock);
         h->clients_lock = NULL;
     }
-#ifndef _WIN32
-    cleanup_unix_socket_alias(h);
+#ifdef __linux__
+    if (h->socket_dir_fd >= 0)
+        close(h->socket_dir_fd);
 #endif
     xfree(h->sock_path);
     xfree(h->clients_lock_path);
@@ -1030,7 +1079,7 @@ int seekdb_open(const char *db_dir, const char **parameters, SeekdbHandle *out_h
 
     if (!h)
         goto cleanup;
-#ifdef __ANDROID__
+#ifdef __linux__
     h->socket_dir_fd = -1;
 #endif
     error_stage = "allocate instance paths";
@@ -1068,10 +1117,10 @@ int seekdb_open(const char *db_dir, const char **parameters, SeekdbHandle *out_h
     }
 
 #ifndef _WIN32
-    error_stage = "prepare Unix socket alias";
-    int alias_rc = prepare_unix_socket_alias(h, run_dir);
-    if (alias_rc != SEEKDB_SUCCESS) {
-        result = alias_rc;
+    error_stage = "prepare Unix socket path";
+    int socket_rc = prepare_unix_socket_path(h, run_dir);
+    if (socket_rc != SEEKDB_SUCCESS) {
+        result = socket_rc;
         goto cleanup;
     }
 #endif
