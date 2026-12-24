@@ -16,6 +16,8 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -145,7 +147,69 @@ TEST_F(OpenParameters, RejectsMysqlPortServerParameter)
 }
 
 #ifndef _WIN32
-TEST_F(OpenParameters, UsesShortUnixSocketAliasForLongDatabasePath)
+// Older libstdc++ versions reject socket nodes in filesystem::equivalent.
+static void expect_same_socket(const fs::path &endpoint, const fs::path &socket_path)
+{
+    struct stat actual, expected;
+    ASSERT_EQ(stat(endpoint.c_str(), &actual), 0) << endpoint;
+    ASSERT_EQ(stat(socket_path.c_str(), &expected), 0) << socket_path;
+    EXPECT_TRUE(S_ISSOCK(actual.st_mode));
+    EXPECT_EQ(actual.st_dev, expected.st_dev);
+    EXPECT_EQ(actual.st_ino, expected.st_ino);
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+TEST_F(OpenParameters, NonUtf8Path)
+{
+    const fs::path root = fs::canonical(db_dir_);
+    // Keep the database path valid UTF-8. Only the resolved
+    // socket directory needs to contain a non-UTF-8 filename for this test.
+    const auto target = root / "run-\xff";
+    fs::create_directory(target);
+    fs::create_directory_symlink(target, root / "run");
+    ASSERT_LT((target / "sql.sock").string().size(), sizeof(sockaddr_un::sun_path));
+
+    SeekdbHandle handle = nullptr;
+    ASSERT_EQ(seekdb_open(root.c_str(), nullptr, &handle), SEEKDB_SUCCESS)
+        << seekdb_last_open_error();
+    const auto *impl = static_cast<SeekdbHandleImpl *>(handle);
+    EXPECT_EQ(std::string(impl->sock_path).rfind("/proc/", 0), 0U);
+    expect_same_socket(impl->sock_path, target / "sql.sock");
+    shutdown_server(handle, impl->spawned_pid);
+}
+#endif
+
+TEST_F(OpenParameters, SocketPathLimit)
+{
+    // The connector reserves one byte for the terminator.
+    const size_t capacity = sizeof(sockaddr_un::sun_path);
+    const fs::path root = fs::canonical(db_dir_);
+    for (const size_t length : {capacity - 1, capacity}) {
+        const size_t overhead = root.string().size() + std::strlen("//run/sql.sock");
+        ASSERT_LT(overhead, length);
+        const std::string prefix = u8"库";
+        ASSERT_GE(length - overhead, prefix.size());
+        const auto database = root / (prefix + std::string(length - overhead - prefix.size(), 'a'));
+        const auto socket_path = database / "run/sql.sock";
+        ASSERT_EQ(socket_path.string().size(), length);
+
+        SeekdbHandle handle = nullptr;
+        ASSERT_EQ(seekdb_open(database.c_str(), nullptr, &handle), SEEKDB_SUCCESS)
+            << seekdb_last_open_error();
+        const auto *impl = static_cast<SeekdbHandleImpl *>(handle);
+        const std::string endpoint = impl->sock_path;
+#ifdef __ANDROID__
+        EXPECT_NE(endpoint, socket_path.string());
+#else
+        EXPECT_EQ(endpoint == socket_path.string(), length < capacity);
+#endif
+        EXPECT_LT(endpoint.size(), capacity);
+        expect_same_socket(endpoint, socket_path);
+        shutdown_server(handle, impl->spawned_pid);
+    }
+}
+
+TEST_F(OpenParameters, UsesShortUnixSocketPathForLongDatabasePath)
 {
     fs::path long_db_dir = db_dir_;
     for (int i = 0; i < 4; ++i) {
@@ -159,20 +223,21 @@ TEST_F(OpenParameters, UsesShortUnixSocketAliasForLongDatabasePath)
     ASSERT_NE(h, nullptr);
 
     auto *impl = (SeekdbHandleImpl *)h;
-    ASSERT_NE(impl->socket_alias_dir, nullptr);
     ASSERT_NE(impl->sock_path, nullptr);
     const int64_t pid = impl->spawned_pid;
     ASSERT_GT(pid, 0);
 
-    const std::string alias_dir = impl->socket_alias_dir;
-    const std::string expected_prefix =
-        "/tmp/pylibseekdb-uds-" + std::to_string((long long)getpid()) + "-";
-    EXPECT_EQ(alias_dir.rfind(expected_prefix, 0), 0U);
-    EXPECT_EQ(alias_dir.size(), expected_prefix.size() + 6);
-    EXPECT_EQ(impl->sock_path, alias_dir + "/run/sql.sock");
-    EXPECT_TRUE(fs::is_directory(alias_dir));
-    EXPECT_TRUE(fs::is_symlink(fs::path(alias_dir) / "run"));
-    EXPECT_EQ(fs::canonical(fs::path(alias_dir) / "run"), fs::canonical(long_db_dir / "run"));
+    const fs::path endpoint = impl->sock_path;
+    EXPECT_LT(endpoint.string().size(), sizeof(sockaddr_un::sun_path));
+    expect_same_socket(endpoint, long_db_dir / "run/sql.sock");
+#ifdef __ANDROID__
+    EXPECT_EQ(endpoint.string().rfind("/proc/self/fd/", 0), 0U);
+#elif defined(__linux__)
+    const std::string prefix = "/proc/" + std::to_string(getpid()) + "/fd/";
+    EXPECT_EQ(endpoint.string().rfind(prefix, 0), 0U);
+#elif defined(__APPLE__)
+    EXPECT_EQ(endpoint.string().rfind("/.vol/", 0), 0U);
+#endif
     EXPECT_EQ(impl->host[0], '\0');
     EXPECT_EQ(impl->port, 0);
     EXPECT_EQ(impl->server_uuid[0], '\0');
@@ -195,7 +260,11 @@ TEST_F(OpenParameters, UsesShortUnixSocketAliasForLongDatabasePath)
     seekdb_disconnect(c);
 
     shutdown_server(h, pid);
-    EXPECT_FALSE(fs::exists(alias_dir));
+#ifdef __linux__
+    // The descriptor may already have been reused for an unrelated file.
+    std::error_code error;
+    EXPECT_FALSE(fs::equivalent(endpoint.parent_path(), long_db_dir / "run", error));
+#endif
     EXPECT_TRUE(fs::is_directory(long_db_dir / "run"));
 }
 #endif // !_WIN32

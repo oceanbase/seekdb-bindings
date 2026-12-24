@@ -26,11 +26,8 @@ typedef struct {
     char pipe_file_path[256]; /* <db_dir>/run/sql.pipe — server writes the pipe name here */
     char pipe_name[256]; /* contents of sql.pipe (suffix only); libmariadb prepends \\.\pipe\ */
     char pipe_path[512]; /* full \\.\pipe\... path returned to application layers */
-#else
-    char *socket_alias_dir; /* /tmp/pylibseekdb-uds-<pid>-XXXXXX */
-#ifdef __ANDROID__
-    int socket_dir_fd;      /* Keeps /proc/self/fd/<fd>/sql.sock valid until handle destruction. */
-#endif
+#elif defined(__linux__)
+    int socket_dir_fd; /* Owns the procfs path for this handle, or -1 for a direct path. */
 #endif
 } SeekdbHandleImpl;
 

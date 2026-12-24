@@ -150,10 +150,19 @@ second.close()
 ```
 
 Each instance stores its local socket inside the normalized database directory.
-On macOS and Linux, startup and application connections use a per-instance
-short Unix-socket alias under `/tmp/pylibseekdb-uds-<pid>-XXXXXX`, so long
-database paths do not exceed the Unix socket pathname limit. TCP is disabled
-by default on those platforms. On Windows, startup discovery uses the local
+On macOS and Linux, startup and application connections use the absolute path
+to `run/sql.sock` when it fits the Unix socket pathname limit and is valid
+UTF-8. For longer or non-UTF-8 socket paths, Linux uses
+`/proc/<pid>/fd/<fd>/sql.sock` and macOS uses
+`/.vol/<volume-id>/<directory-id>/sql.sock`. Neither creates a temporary
+symlink. If your system cannot resolve the short path, use a short UTF-8
+database path.
+
+Pass the returned `unix_socket` to the client unchanged and keep the instance
+open while using it. For Linux paths under `/proc`, the owner's main thread
+must stay alive and clients need access to its directory descriptor.
+
+TCP is disabled by default on macOS and Linux. On Windows, startup discovery uses the local
 named pipe and application connections use a verified loopback TCP endpoint by
 default. The first successful `open()` also becomes the
 module's default instance, preserving the legacy

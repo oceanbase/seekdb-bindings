@@ -2,6 +2,8 @@
 import asyncio
 import os
 import pathlib
+import signal
+import subprocess
 import sys
 
 import aiomysql
@@ -61,25 +63,30 @@ def assert_unix_socket_options(options, db_dir):
     assert set(options) == {"unix_socket", "user"}
     assert options["user"] == "root"
     endpoint = pathlib.Path(options["unix_socket"])
-    alias_dir = endpoint.parent.parent
-    name_prefix = f"pylibseekdb-uds-{os.getpid()}-"
+    socket_path = (pathlib.Path(db_dir) / "run").resolve() / "sql.sock"
+    path_limit = 104 if sys.platform == "darwin" else 108
+    assert len(os.fsencode(endpoint)) < path_limit
+    assert endpoint.is_socket()
+    assert endpoint.samefile(socket_path)
 
-    assert alias_dir.parent == pathlib.Path("/tmp")
-    assert alias_dir.name.startswith(name_prefix)
-    assert len(alias_dir.name) == len(name_prefix) + 6
-    assert endpoint == alias_dir / "run" / "sql.sock"
-    assert alias_dir.is_dir()
-    assert endpoint.parent.is_symlink()
-    assert endpoint.parent.resolve() == (pathlib.Path(db_dir) / "run").resolve()
-    assert endpoint.exists()
-    return alias_dir
+    android = hasattr(sys, "getandroidapilevel")
+    if not android and len(os.fsencode(socket_path)) < path_limit:
+        assert endpoint == socket_path
+    elif sys.platform == "darwin":
+        directory = socket_path.parent.stat()
+        assert endpoint == pathlib.Path(f"/.vol/{directory.st_dev}/{directory.st_ino}/sql.sock")
+    else:
+        owner = "self" if android else os.getpid()
+        assert endpoint.parent.parent == pathlib.Path(f"/proc/{owner}/fd")
+        assert endpoint.parent.name.isdecimal()
+        assert endpoint.name == "sql.sock"
 
 
 def assert_platform_options(options, db_dir):
     if os.name == "nt":
         assert_tcp_options(options)
-        return None
-    return assert_unix_socket_options(options, db_dir)
+    else:
+        assert_unix_socket_options(options, db_dir)
 
 
 def write_marker(instance, value):
@@ -104,6 +111,23 @@ def read_marker(instance):
         connection.close()
 
 
+def assert_no_alias_after_client_kill(db_dir):
+    with subprocess.Popen(
+        [sys.executable, __file__, "--kill-client", db_dir], stdin=subprocess.PIPE
+    ) as client:
+        # Record existing entries before the child opens the DB in case its PID was reused.
+        pattern = f"pylibseekdb-uds-{client.pid}-*"
+        before = set(pathlib.Path("/tmp").glob(pattern))
+        try:
+            client.communicate(input=b"open\n", timeout=30)
+        except subprocess.TimeoutExpired:
+            client.kill()
+            raise
+        assert client.returncode == -signal.SIGKILL
+        added = set(pathlib.Path("/tmp").glob(pattern)) - before
+        assert not added, added
+
+
 async def test_connection_options():
     assert_options_unavailable()
 
@@ -125,9 +149,6 @@ async def test_connection_options():
         duplicate = None
         second = None
         legacy = None
-        first_alias_dir = None
-        second_alias_dir = None
-        legacy_alias_dir = None
 
         async def ticker():
             nonlocal ticks
@@ -162,26 +183,27 @@ async def test_connection_options():
             assert not second.closed
 
             first_options = first.connection_options()
-            first_alias_dir = assert_platform_options(first_options, first_db_dir)
+            assert_platform_options(first_options, first_db_dir)
             assert duplicate.connection_options() == first_options
             assert seekdb.connection_options() == first_options
 
             duplicate.close()
             assert duplicate.closed
             assert not first.closed
-            if first_alias_dir is not None:
-                assert first_alias_dir.is_dir()
+            assert_platform_options(first_options, first_db_dir)
 
             second_options = second.connection_options()
-            second_alias_dir = assert_platform_options(second_options, second_db_dir)
+            assert_platform_options(second_options, second_db_dir)
             if os.name == "nt":
                 assert second_options["port"] != first_options["port"]
             else:
-                assert second_alias_dir != first_alias_dir
+                assert second_options["unix_socket"] != first_options["unix_socket"]
             assert seekdb.connection_options() == first_options
 
             write_marker(first, 1)
             write_marker(second, 2)
+            if os.name == "posix":
+                assert_no_alias_after_client_kill(first_db_dir)
             assert read_marker(first) == 1
             assert read_marker(second) == 2
 
@@ -221,16 +243,13 @@ async def test_connection_options():
             assert first.closed
             assert_instance_closed(first)
             assert_options_unavailable()
-            if first_alias_dir is not None:
-                assert first_alias_dir.is_dir()
             try:
+                assert_platform_options(first_options, first_db_dir)
                 retained_cursor.execute("select value from instance_marker")
                 assert retained_cursor.fetchone() == (1,)
             finally:
                 retained_cursor.close()
                 retained_connection.close()
-            if first_alias_dir is not None:
-                assert not first_alias_dir.exists()
 
             assert read_marker(second) == 2
             seekdb.close()
@@ -238,20 +257,17 @@ async def test_connection_options():
 
             legacy = seekdb.open(legacy_db_dir)
             legacy_options = legacy.connection_options()
-            legacy_alias_dir = assert_platform_options(legacy_options, legacy_db_dir)
+            assert_platform_options(legacy_options, legacy_db_dir)
             assert seekdb.connection_options() == legacy_options
             legacy_connection = seekdb.connect("test")
             legacy_connection.close()
             seekdb.close()
             assert legacy.closed
-            if legacy_alias_dir is not None:
-                assert not legacy_alias_dir.exists()
+            assert_instance_closed(legacy)
             assert read_marker(second) == 2
 
             second.close()
             assert_instance_closed(second)
-            if second_alias_dir is not None:
-                assert not second_alias_dir.exists()
         finally:
             seekdb.close()
             for instance in (legacy, second, duplicate, first):
@@ -263,4 +279,10 @@ async def test_connection_options():
 
 
 if __name__ == "__main__":
-    asyncio.run(test_connection_options())
+    if sys.argv[1:2] == ["--kill-client"]:
+        input()
+        instance = seekdb.open(sys.argv[2])
+        assert read_marker(instance) == 1
+        os.kill(os.getpid(), signal.SIGKILL)
+    else:
+        asyncio.run(test_connection_options())
