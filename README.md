@@ -27,7 +27,7 @@ seekdb-bindings/
 The repo uses git submodules (mariadb-connector-c, googletest). Clone with `--recursive`:
 
 ```sh
-git clone --recursive https://github.com/cao1629/seekdb-bindings.git
+git clone --recursive https://github.com/oceanbase/seekdb-bindings.git
 cd seekdb-bindings
 ```
 
