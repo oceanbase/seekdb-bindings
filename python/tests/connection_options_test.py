@@ -59,6 +59,24 @@ def assert_tcp_options(options):
     assert 1 <= options["port"] <= 65535
 
 
+def macos_run_link(run_dir):
+    directory = run_dir.stat()
+    device = directory.st_dev & 0xFFFFFFFF
+    return pathlib.Path(f"/tmp/seekdb-{device}-{directory.st_ino}")
+
+
+def cleanup_macos_links(existing_links, *db_dirs):
+    for db_dir in db_dirs:
+        run_dir = pathlib.Path(db_dir).resolve() / "run"
+        if not run_dir.is_dir():
+            continue
+        link = macos_run_link(run_dir)
+        if link in existing_links or not link.is_symlink():
+            continue
+        if link.readlink() == run_dir:
+            link.unlink()
+
+
 def assert_unix_socket_options(options, db_dir):
     assert set(options) == {"unix_socket", "user"}
     assert options["user"] == "root"
@@ -70,11 +88,19 @@ def assert_unix_socket_options(options, db_dir):
     assert endpoint.samefile(socket_path)
 
     android = hasattr(sys, "getandroidapilevel")
-    if not android and len(os.fsencode(socket_path)) < path_limit:
+    socket_bytes = os.fsencode(socket_path)
+    try:
+        socket_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        use_direct_path = False
+    else:
+        use_direct_path = not android and len(socket_bytes) < path_limit
+    if use_direct_path:
         assert endpoint == socket_path
     elif sys.platform == "darwin":
-        directory = socket_path.parent.stat()
-        assert endpoint == pathlib.Path(f"/.vol/{directory.st_dev}/{directory.st_ino}/sql.sock")
+        link = macos_run_link(socket_path.parent)
+        assert endpoint == link / "sql.sock"
+        assert link.readlink() == socket_path.parent
     else:
         owner = "self" if android else os.getpid()
         assert endpoint.parent.parent == pathlib.Path(f"/proc/{owner}/fd")
@@ -111,7 +137,11 @@ def read_marker(instance):
         connection.close()
 
 
-def assert_no_alias_after_client_kill(db_dir):
+def assert_client_kill_preserves_socket(db_dir, options):
+    if sys.platform == "darwin":
+        link = pathlib.Path(options["unix_socket"]).parent
+        link_inode = link.lstat().st_ino
+
     with subprocess.Popen(
         [sys.executable, __file__, "--kill-client", db_dir], stdin=subprocess.PIPE
     ) as client:
@@ -126,6 +156,9 @@ def assert_no_alias_after_client_kill(db_dir):
         assert client.returncode == -signal.SIGKILL
         added = set(pathlib.Path("/tmp").glob(pattern)) - before
         assert not added, added
+    if sys.platform == "darwin":
+        assert link.lstat().st_ino == link_inode
+    assert_unix_socket_options(options, db_dir)
 
 
 async def test_connection_options():
@@ -142,6 +175,8 @@ async def test_connection_options():
         second_db_dir = str(long_root / "second")
         legacy_db_dir = str(pathlib.Path(root_dir) / "legacy")
         assert len(str(pathlib.Path(first_db_dir) / "run" / "sql.sock")) > 150
+        if sys.platform == "darwin":
+            existing_links = set(pathlib.Path("/tmp").glob("seekdb-*-*"))
 
         stop_ticker = asyncio.Event()
         ticks = 0
@@ -203,7 +238,7 @@ async def test_connection_options():
             write_marker(first, 1)
             write_marker(second, 2)
             if os.name == "posix":
-                assert_no_alias_after_client_kill(first_db_dir)
+                assert_client_kill_preserves_socket(first_db_dir, first_options)
             assert read_marker(first) == 1
             assert read_marker(second) == 2
 
@@ -273,6 +308,10 @@ async def test_connection_options():
             for instance in (legacy, second, duplicate, first):
                 if instance is not None:
                     instance.close()
+            if sys.platform == "darwin":
+                cleanup_macos_links(
+                    existing_links, first_db_dir, second_db_dir, legacy_db_dir
+                )
 
     seekdb.close()
     assert_options_unavailable()
@@ -282,6 +321,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--kill-client"]:
         input()
         instance = seekdb.open(sys.argv[2])
+        assert_unix_socket_options(instance.connection_options(), sys.argv[2])
         assert read_marker(instance) == 1
         os.kill(os.getpid(), signal.SIGKILL)
     else:

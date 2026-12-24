@@ -153,10 +153,18 @@ Each instance stores its local socket inside the normalized database directory.
 On macOS and Linux, startup and application connections use the absolute path
 to `run/sql.sock` when it fits the Unix socket pathname limit and is valid
 UTF-8. For longer or non-UTF-8 socket paths, Linux uses
-`/proc/<pid>/fd/<fd>/sql.sock` and macOS uses
-`/.vol/<volume-id>/<directory-id>/sql.sock`. Neither creates a temporary
-symlink. If your system cannot resolve the short path, use a short UTF-8
-database path.
+`/proc/<pid>/fd/<fd>/sql.sock` and macOS uses `/tmp/seekdb-<dev>-<ino>/sql.sock`.
+
+On macOS, the device number and inode of the instance's `run` directory
+identify one symlink in `/tmp`. Clients share it across opens and server
+restarts. Closing the instance leaves the link in place. If the link is
+missing, the next open recreates it. If the path already exists, it must
+be a symlink owned by the current user pointing directly to the same
+canonical `run` directory. Opening fails without replacing a conflicting
+entry. Moving or deleting a database can leave a stale link. Other local
+users may be able to read the target path in `/tmp`. Use a short UTF-8
+database path to avoid the link or if your environment restricts access to
+`/tmp`.
 
 Pass the returned `unix_socket` to the client unchanged and keep the instance
 open while using it. For Linux paths under `/proc`, the owner's main thread

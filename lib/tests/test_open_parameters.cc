@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -158,6 +159,57 @@ static void expect_same_socket(const fs::path &endpoint, const fs::path &socket_
     EXPECT_EQ(actual.st_ino, expected.st_ino);
 }
 
+#ifdef __APPLE__
+static fs::path macos_socket_link(const fs::path &run_dir)
+{
+    struct stat directory = {};
+    EXPECT_EQ(stat(run_dir.c_str(), &directory), 0);
+    return "/tmp/seekdb-" + std::to_string(static_cast<unsigned>(directory.st_dev)) + "-" +
+           std::to_string(directory.st_ino);
+}
+
+TEST_F(OpenParameters, RejectsConflictingSocketLinks)
+{
+    const auto database = fs::canonical(db_dir_) / std::string(110, 'a');
+    const auto run_dir = database / "run";
+    fs::create_directories(run_dir);
+    const auto link = macos_socket_link(run_dir);
+    const auto expect_rejection = [&] {
+        SeekdbHandle handle = nullptr;
+        EXPECT_EQ(seekdb_open(database.c_str(), nullptr, &handle), SEEKDB_INTERNAL_ERROR);
+        EXPECT_EQ(handle, nullptr);
+        EXPECT_NE(std::strstr(seekdb_last_open_error(), link.c_str()), nullptr);
+        if (handle)
+            seekdb_close(handle);
+    };
+
+    ASSERT_TRUE(fs::create_directory(link));
+    expect_rejection();
+    ASSERT_TRUE(fs::is_directory(fs::symlink_status(link)));
+    ASSERT_TRUE(fs::remove(link));
+
+    // The intermediate link resolves to the right directory but could be retargeted.
+    const auto intermediate = database / "indirect";
+    fs::create_directory_symlink(run_dir, intermediate);
+    for (const auto &other : {database, database / "missing", intermediate}) {
+        fs::create_directory_symlink(other, link);
+        expect_rejection();
+        ASSERT_EQ(fs::read_symlink(link), other);
+        ASSERT_TRUE(fs::remove(link));
+    }
+
+    // An existing file named "run" must not cause a persistent link to a file.
+    ASSERT_TRUE(fs::remove(run_dir));
+    ASSERT_TRUE(std::ofstream(run_dir).good());
+    const auto file_link = macos_socket_link(run_dir);
+    SeekdbHandle handle = nullptr;
+    EXPECT_EQ(seekdb_open(database.c_str(), nullptr, &handle), SEEKDB_INTERNAL_ERROR);
+    EXPECT_EQ(handle, nullptr);
+    EXPECT_TRUE(fs::is_regular_file(run_dir));
+    EXPECT_FALSE(fs::exists(fs::symlink_status(file_link)));
+}
+#endif
+
 #if defined(__linux__) && !defined(__ANDROID__)
 TEST_F(OpenParameters, NonUtf8Path)
 {
@@ -206,6 +258,13 @@ TEST_F(OpenParameters, SocketPathLimit)
         EXPECT_LT(endpoint.size(), capacity);
         expect_same_socket(endpoint, socket_path);
         shutdown_server(handle, impl->spawned_pid);
+#ifdef __APPLE__
+        if (length == capacity) {
+            const auto link = macos_socket_link(database / "run");
+            ASSERT_EQ(fs::read_symlink(link), database / "run");
+            EXPECT_TRUE(fs::remove(link));
+        }
+#endif
     }
 }
 
@@ -236,7 +295,13 @@ TEST_F(OpenParameters, UsesShortUnixSocketPathForLongDatabasePath)
     const std::string prefix = "/proc/" + std::to_string(getpid()) + "/fd/";
     EXPECT_EQ(endpoint.string().rfind(prefix, 0), 0U);
 #elif defined(__APPLE__)
-    EXPECT_EQ(endpoint.string().rfind("/.vol/", 0), 0U);
+    const auto run_dir = fs::canonical(long_db_dir / "run");
+    const auto link = macos_socket_link(run_dir);
+    EXPECT_EQ(endpoint, link / "sql.sock");
+    ASSERT_EQ(fs::read_symlink(link), run_dir);
+    struct stat original = {};
+    ASSERT_EQ(lstat(link.c_str(), &original), 0);
+    EXPECT_EQ(original.st_uid, geteuid());
 #endif
     EXPECT_EQ(impl->host[0], '\0');
     EXPECT_EQ(impl->port, 0);
@@ -264,6 +329,19 @@ TEST_F(OpenParameters, UsesShortUnixSocketPathForLongDatabasePath)
     // The descriptor may already have been reused for an unrelated file.
     std::error_code error;
     EXPECT_FALSE(fs::equivalent(endpoint.parent_path(), long_db_dir / "run", error));
+#elif defined(__APPLE__)
+    // Reopening must reuse the link even when the engine replaces sql.sock.
+    ASSERT_EQ(seekdb_open(long_db_dir.c_str(), nullptr, &h), SEEKDB_SUCCESS)
+        << seekdb_last_open_error();
+    impl = static_cast<SeekdbHandleImpl *>(h);
+    EXPECT_STREQ(impl->sock_path, endpoint.c_str());
+    expect_same_socket(endpoint, run_dir / "sql.sock");
+    shutdown_server(h, impl->spawned_pid);
+    struct stat reused = {};
+    ASSERT_EQ(lstat(link.c_str(), &reused), 0);
+    EXPECT_EQ(reused.st_ino, original.st_ino);
+    ASSERT_EQ(fs::read_symlink(link), run_dir);
+    EXPECT_TRUE(fs::remove(link));
 #endif
     EXPECT_TRUE(fs::is_directory(long_db_dir / "run"));
 }

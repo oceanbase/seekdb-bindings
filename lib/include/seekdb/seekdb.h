@@ -87,9 +87,10 @@ int seekdb_set_binary_path(const char *path);
  * port; local transports return their corresponding named field. Unused
  * transport fields are NULL and port is zero for local transports. user is
  * always "root". On POSIX, use unix_socket as returned without canonicalizing
- * it. Long or non-UTF-8 paths use the owning process's directory fd on Linux
- * or the run directory's volume and file IDs on macOS. Linux clients need
- * access to that fd through procfs while the owner's main thread is alive.
+ * it. For long or non-UTF-8 paths, macOS shares one /tmp/seekdb-<dev>-<ino>
+ * symlink to the run directory across opens and restarts. On Linux, these
+ * paths use the owner's directory fd through procfs. The owner's main thread
+ * must stay alive and clients must be able to access the fd.
  * Android uses /proc/self/fd.
  * Returned strings are borrowed and remain valid until seekdb_close(handle). */
 int seekdb_connection_options(SeekdbHandle handle, SeekdbConnectionOptions *out_options);

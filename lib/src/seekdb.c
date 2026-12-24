@@ -16,6 +16,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -307,30 +308,57 @@ static bool socket_path_is_utf8(const char *path, size_t length)
 }
 #endif
 
-/* The server binds run/sql.sock relative to its working directory. Clients
- * need an absolute name that fits sun_path, even before the socket exists. */
-static int prepare_unix_socket_path(SeekdbHandleImpl *h, const char *run_dir)
+#ifdef __APPLE__
+/* Concurrent opens may race before the startup lock. Publish the link in one
+ * operation and never remove it on close: other processes may still use it. */
+static int ensure_socket_link(const char *path, const char *resolved_dir)
 {
-    const char suffix[] = "/sql.sock";
-    const size_t capacity = sizeof(((struct sockaddr_un *)0)->sun_path);
-#ifndef __ANDROID__
-    char *resolved = realpath(run_dir, NULL);
-    if (!resolved) {
-        set_open_error("Cannot resolve socket directory %s: %s", run_dir, strerror(errno));
+    if (symlink(resolved_dir, path) != 0 && errno != EEXIST) {
+        set_open_error("Cannot create Unix socket link %s: %s. Use a short UTF-8 database path",
+                       path, strerror(errno));
         return SEEKDB_INTERNAL_ERROR;
     }
-    const size_t length = strlen(resolved);
-    if (length + sizeof(suffix) <= capacity && socket_path_is_utf8(resolved, length)) {
-        h->sock_path = concat_strings(resolved, suffix);
-        free(resolved);
-        return h->sock_path ? SEEKDB_SUCCESS : SEEKDB_INTERNAL_ERROR;
+
+    struct stat entry;
+    if (lstat(path, &entry) != 0) {
+        set_open_error("Cannot inspect Unix socket link %s: %s", path, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
     }
-    free(resolved);
+    if (!S_ISLNK(entry.st_mode) || entry.st_uid != geteuid()) {
+        set_open_error("Refusing Unix socket path %s: expected a symlink owned by the current user",
+                       path);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+
+    /* Do not accept a chain through a replaceable link, even if it currently
+     * resolves to the right directory. readlink does not append a terminator. */
+    char target[PATH_MAX];
+    ssize_t n = readlink(path, target, sizeof(target));
+    if (n < 0) {
+        set_open_error("Cannot read Unix socket link %s: %s", path, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    if ((size_t)n == sizeof(target) || (size_t)n != strlen(resolved_dir) ||
+        memcmp(target, resolved_dir, (size_t)n) != 0) {
+        set_open_error("Refusing Unix socket link %s: target differs from %s", path, resolved_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    return SEEKDB_SUCCESS;
+}
 #endif
 
+static const char socket_suffix[] = "/sql.sock";
+static const size_t socket_path_capacity = sizeof(((struct sockaddr_un *)0)->sun_path);
+
+static int prepare_short_socket_path(SeekdbHandleImpl *h, const char *run_dir)
+{
     struct stat directory;
     if (stat(run_dir, &directory) != 0) {
         set_open_error("Cannot stat socket directory %s: %s", run_dir, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    if (!S_ISDIR(directory.st_mode)) {
+        set_open_error("Expected a directory for the Unix socket at %s", run_dir);
         return SEEKDB_INTERNAL_ERROR;
     }
 
@@ -352,26 +380,62 @@ static int prepare_unix_socket_path(SeekdbHandleImpl *h, const char *run_dir)
                  h->socket_dir_fd);
 #endif
 #elif defined(__APPLE__)
-    /* Use the run directory's volume and file IDs, not the transient socket's ID. */
-    n = snprintf(short_dir, sizeof(short_dir), "/.vol/%u/%llu", (unsigned)directory.st_dev,
+    /* The run directory survives a server restart, while sql.sock is replaced. */
+    n = snprintf(short_dir, sizeof(short_dir), "/tmp/seekdb-%u-%llu", (unsigned)directory.st_dev,
                  (unsigned long long)directory.st_ino);
 #else
     n = -1;
 #endif
 
-    /* A missing procfs or unsupported volume must not look like an absent
-     * server to probe_server(). Verify the directory before attempting startup. */
+    if (n <= 0 || (size_t)n >= sizeof(short_dir) ||
+        (size_t)n + sizeof(socket_suffix) > socket_path_capacity) {
+        set_open_error("Cannot shorten Unix socket path for %s. Use a short UTF-8 database path",
+                       run_dir);
+        return SEEKDB_INTERNAL_ERROR;
+    }
+#ifdef __APPLE__
+    if (ensure_socket_link(short_dir, run_dir) != SEEKDB_SUCCESS)
+        return SEEKDB_INTERNAL_ERROR;
+#endif
+
+    /* A broken alias must not look like an absent server to probe_server(). */
     struct stat target;
-    if (n <= 0 || (size_t)n >= sizeof(short_dir) || (size_t)n + sizeof(suffix) > capacity ||
-        stat(short_dir, &target) != 0 || target.st_dev != directory.st_dev ||
+    if (stat(short_dir, &target) != 0 || target.st_dev != directory.st_dev ||
         target.st_ino != directory.st_ino) {
         set_open_error(
             "Cannot resolve a short Unix socket path for %s. Use a short UTF-8 database directory",
             run_dir);
         return SEEKDB_INTERNAL_ERROR;
     }
-    h->sock_path = concat_strings(short_dir, suffix);
+    h->sock_path = concat_strings(short_dir, socket_suffix);
     return h->sock_path ? SEEKDB_SUCCESS : SEEKDB_INTERNAL_ERROR;
+}
+
+/* The server binds run/sql.sock relative to its working directory. Clients
+ * need an absolute name that fits sun_path, even before the socket exists. */
+static int prepare_unix_socket_path(SeekdbHandleImpl *h, const char *run_dir)
+{
+#ifdef __ANDROID__
+    return prepare_short_socket_path(h, run_dir);
+#else
+    char *resolved = realpath(run_dir, NULL);
+    if (!resolved) {
+        set_open_error("Cannot resolve socket directory %s: %s", run_dir, strerror(errno));
+        return SEEKDB_INTERNAL_ERROR;
+    }
+    int rc;
+    const size_t length = strlen(resolved);
+    if (length + sizeof(socket_suffix) <= socket_path_capacity &&
+        socket_path_is_utf8(resolved, length)) {
+        h->sock_path = concat_strings(resolved, socket_suffix);
+        rc = h->sock_path ? SEEKDB_SUCCESS : SEEKDB_INTERNAL_ERROR;
+    }
+    else {
+        rc = prepare_short_socket_path(h, resolved);
+    }
+    free(resolved);
+    return rc;
+#endif
 }
 #endif
 
