@@ -1,0 +1,36 @@
+[
+  {
+    "target": "linux-x86_64",
+    "suffix": "linux-x64-gnu",
+    "package": "@oceanbase/seekdb-node-linux-x64-gnu",
+    "platform": "linux",
+    "arch": "x64",
+    "libc": "glibc",
+    "label": "Linux x64 (glibc 2.28+)"
+  },
+  {
+    "target": "linux-aarch64",
+    "suffix": "linux-arm64-gnu",
+    "package": "@oceanbase/seekdb-node-linux-arm64-gnu",
+    "platform": "linux",
+    "arch": "arm64",
+    "libc": "glibc",
+    "label": "Linux arm64 (glibc 2.28+)"
+  },
+  {
+    "target": "macos-arm64",
+    "suffix": "darwin-arm64",
+    "package": "@oceanbase/seekdb-node-darwin-arm64",
+    "platform": "darwin",
+    "arch": "arm64",
+    "label": "macOS arm64 (Apple Silicon)"
+  },
+  {
+    "target": "windows-x86_64",
+    "suffix": "win32-x64",
+    "package": "@oceanbase/seekdb-node-win32-x64",
+    "platform": "win32",
+    "arch": "x64",
+    "label": "Windows x64"
+  }
+]

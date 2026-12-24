@@ -34,10 +34,8 @@ VERSION_ENV = ("PACKAGE_VERSION", *["PACKAGE_" + name.upper() + "_VERSION" for n
 NPM_NAME = "@oceanbase/seekdb-node"
 NPM_REGISTRY = "https://registry.npmjs.org"
 NPM_PLATFORMS = {
-    "linux-x86_64": ("linux-x64-gnu", "linux", "x64"),
-    "linux-aarch64": ("linux-arm64-gnu", "linux", "arm64"),
-    "macos-arm64": ("darwin-arm64", "darwin", "arm64"),
-    "windows-x86_64": ("win32-x64", "win32", "x64"),
+    item["target"]: (item["suffix"], item["platform"], item["arch"])
+    for item in json.loads((ROOT / "typescript/src/platforms.json").read_text(encoding="utf-8"))
 }
 TARGETS = [
     dict(id="linux-x86_64", os="linux", arch="x86_64", runner="ubuntu-24.04"),
@@ -515,11 +513,23 @@ def pack_node(staging, metadata):
     for name in ("os", "cpu", "libc"):
         main_manifest.pop(name, None)
     main_manifest["optionalDependencies"] = {NPM_NAME + "-" + item[0]: version for item in NPM_PLATFORMS.values()}
-    main_manifest["files"] = ["dist/index.js", "dist/index.d.ts", "README.md", "LICENSE"]
+    main_manifest["files"] = [
+        "dist/index.js",
+        "dist/index.d.ts",
+        "dist/platforms.json",
+        "dist/runtime-diagnostics.mjs",
+        "README.md",
+        "LICENSE",
+    ]
     # Public text is independent of Windows checkout/compiler newline settings.
     public = {name: (files[name][0].replace(b"\r\n", b"\n"), 0o644)
               for name in ("dist/index.d.ts", "README.md", "LICENSE")}
     public["dist/index.js"] = ((ROOT / "typescript/src/npm-entry.mjs").read_bytes().replace(b"\r\n", b"\n"), 0o644)
+    public["dist/platforms.json"] = ((ROOT / "typescript/src/platforms.json").read_bytes().replace(b"\r\n", b"\n"), 0o644)
+    public["dist/runtime-diagnostics.mjs"] = (
+        (ROOT / "typescript/src/runtime-diagnostics.mjs").read_bytes().replace(b"\r\n", b"\n"),
+        0o644,
+    )
     main = npm_archive(main_manifest, public, metadata, False)
     metadata["npm_packages"] = {"platform": platform.name, "main": main.name}
 

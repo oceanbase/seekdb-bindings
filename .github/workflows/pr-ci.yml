@@ -182,7 +182,7 @@ jobs:
       - name: Verify types and runtime packaging
         run: |
           node typescript/node_modules/typescript/bin/tsc -p typescript/tsconfig.test.json --noEmit
-          node --test typescript/test/packaging.test.mjs
+          node --test typescript/test/packaging.test.mjs typescript/test/diagnostics.test.mjs
       - name: Verify the npm tarball installs without a build
         run: |
           install_dir="$(mktemp -d)"

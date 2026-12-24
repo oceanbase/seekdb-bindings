@@ -25,26 +25,66 @@ let native: NativeBinding | undefined;
 
 function loadNative(): NativeBinding {
   if (native === undefined) {
-    const builtFor = JSON.parse(readFileSync(resolve(nativeDir, "platform.json"), "utf8")) as {
+    const platformFile = resolve(nativeDir, "platform.json");
+    let builtFor: {
       platform: string;
       arch: string;
       libc?: string;
+      minimumGlibc?: string;
     };
+    try {
+      builtFor = JSON.parse(readFileSync(platformFile, "utf8")) as {
+        platform: string;
+        arch: string;
+        libc?: string;
+        minimumGlibc?: string;
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Failed to read seekdb native platform metadata at ${platformFile} ` +
+        `on ${process.platform}/${process.arch} (Node.js ${process.version}): ${detail}. ` +
+        "Reinstall @oceanbase/seekdb-node for this host.",
+        { cause: error },
+      );
+    }
     if (builtFor.platform !== process.platform || builtFor.arch !== process.arch) {
       throw new Error(
         `seekdb native files target ${builtFor.platform}/${builtFor.arch}, ` +
-        `but this runtime is ${process.platform}/${process.arch}`,
+        `but this runtime is ${process.platform}/${process.arch} (Node.js ${process.version}). ` +
+        "Avoid copying node_modules across platforms and reinstall @oceanbase/seekdb-node for this host.",
       );
     }
     if (builtFor.libc === "glibc") {
-      const report = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
-      if (!report.header?.glibcVersionRuntime) {
-        throw new Error("This seekdb native package requires glibc; musl/Alpine is not supported");
+      const report = process.report?.getReport?.() as
+        | { header?: { glibcVersionRuntime?: string } }
+        | undefined;
+      if (!report?.header?.glibcVersionRuntime) {
+        const minGlibc = builtFor.minimumGlibc ? ` (>= ${builtFor.minimumGlibc})` : "";
+        throw new Error(
+          `This seekdb native package requires glibc${minGlibc} on ${process.platform}/${process.arch} ` +
+          `(Node.js ${process.version}); musl/Alpine is not supported.`,
+        );
       }
     }
     const packagedAddon = resolve(nativeDir, "bin", "seekdb_native.node");
-    native = require(existsSync(packagedAddon) ? packagedAddon :
-      resolve(nativeDir, "seekdb_native.node")) as NativeBinding;
+    const addonPath = existsSync(packagedAddon)
+      ? packagedAddon
+      : resolve(nativeDir, "seekdb_native.node");
+    try {
+      native = require(addonPath) as NativeBinding;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const wrapped = new Error(
+        `Failed to load seekdb native addon at ${addonPath} on ${process.platform}/${process.arch} ` +
+        `(Node.js ${process.version}): ${detail}`,
+        { cause: error },
+      ) as Error & { code?: string };
+      if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+        wrapped.code = error.code;
+      }
+      throw wrapped;
+    }
   }
   return native;
 }
